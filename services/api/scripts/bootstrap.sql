@@ -1,0 +1,10 @@
+-- Run only as the bootstrap administrator of a new local ProfitGuard database.
+BEGIN;
+CREATE ROLE profitguard_owner LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+CREATE ROLE profitguard_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+ALTER DATABASE profitguard OWNER TO profitguard_owner;
+REVOKE ALL ON DATABASE profitguard FROM PUBLIC;
+GRANT CONNECT ON DATABASE profitguard TO profitguard_app;
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT ALL ON SCHEMA public TO profitguard_owner;
+COMMIT;

@@ -1,0 +1,63 @@
+services:
+  database:
+    build:
+      context: ./infrastructure/docker
+      dockerfile: database.Dockerfile
+    user: postgres
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [local]
+    tmpfs: [/tmp, "/var/run/postgresql:rw,uid=70,gid=70"]
+    environment:
+      POSTGRES_DB: profitguard
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/bootstrap-password
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+    secrets: [bootstrap-password, owner-password, runtime-password]
+    volumes:
+      - tenant-data:/var/lib/postgresql/data
+      - ./services/api/scripts/bootstrap.sql:/opt/profitguard/bootstrap.sql:ro
+      - ./infrastructure/docker/initialize-db.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-d", "profitguard"]
+      interval: 2s
+      timeout: 3s
+      retries: 40
+  migrate:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: migrate
+    user: "65532:65532"
+    cap_drop: [ALL]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    networks: [local]
+    tmpfs: [/tmp]
+    working_dir: /app/services/api
+    environment:
+      CHECKPOINT_DISABLE: "1"
+      MIGRATION_DATABASE_URL_FILE: /run/secrets/owner-url
+    secrets: [owner-url]
+    depends_on:
+      database: {condition: service_healthy}
+    command: ["node_modules/prisma/build/index.js", "migrate", "deploy"]
+  api:
+    environment:
+      DATABASE_URL_FILE: /run/secrets/runtime-url
+      AUTH_ISSUER: urn:profitguard:local:synthetic
+      AUTH_AUDIENCE: authenticated
+      AUTH_PUBLIC_JWKS_FILE: /run/secrets/public-jwks
+    secrets: [runtime-url, public-jwks]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+volumes:
+  tenant-data:
+secrets:
+  bootstrap-password: {file: ./.tools/t03-local/bootstrap-password}
+  owner-password: {file: ./.tools/t03-local/owner-password}
+  runtime-password: {file: ./.tools/t03-local/runtime-password}
+  owner-url: {file: ./.tools/t03-local/owner-url}
+  runtime-url: {file: ./.tools/t03-local/runtime-url}
+  public-jwks: {file: ./.tools/t03-local/public-jwks}

@@ -2,7 +2,7 @@
   "name": "@profitguard/contracts",
   "private": true,
   "type": "module",
-  "exports": "./src/schemas.ts",
+  "exports": { ".": "./src/schemas.ts", "./tenancy": "./src/tenancy.ts" },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },

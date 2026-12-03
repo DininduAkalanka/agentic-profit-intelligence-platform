@@ -1,7 +1,9 @@
 import { createApp } from './app.js';
 
+import { settingsFromEnv } from './tenancy/access.js';
+
 async function main() {
-  const app = await createApp();
+  const app = await createApp(settingsFromEnv(process.env));
   app.enableShutdownHooks();
   const host = process.env.HOST ?? '127.0.0.1';
   await app.listen(3001, host);

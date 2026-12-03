@@ -11,8 +11,14 @@
 !apps/web/app/**/*.tsx
 !apps/web/app/**/*.css
 !packages/contracts/package.json
+!packages/contracts/src/tenancy.ts
 !packages/financial-domain/package.json
 !services/api/package.json
 !services/api/tsconfig.json
+!services/api/prisma.config.ts
+!services/api/prisma/schema.prisma
+!services/api/prisma/migrations/**/*.sql
+!services/api/prisma/migrations/migration_lock.toml
 !services/api/src/**/*.ts
+services/api/src/generated/**
 !infrastructure/docker/nginx.conf

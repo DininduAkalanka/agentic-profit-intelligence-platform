@@ -1,4 +1,5 @@
 node_modules/
+/services/api/src/generated/
 .next/
 dist/
 .venv/
@@ -16,4 +17,4 @@ playwright-report/
 *.pem
 *.key
 *.log
-/*.zip
+/ProfitGuard_AI_Final_Codex_Engineering_Kit_v1.0.zip

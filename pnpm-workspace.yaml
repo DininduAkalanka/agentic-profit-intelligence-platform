@@ -8,3 +8,10 @@ strictPeerDependencies: true
 engineStrict: true
 minimumReleaseAgeStrict: true
 storeDir: .tools/pnpm-store
+
+overrides:
+  '@prisma/config@7.10.1>effect': 3.22.1
+
+allowBuilds:
+  '@prisma/engines@7.10.1': true
+  'prisma@7.10.1': true
