@@ -8,7 +8,7 @@ import pg from 'pg';
 
 const api = fileURLToPath(new URL('../', import.meta.url));
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const image = 'postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d';
+const dockerDir = fileURLToPath(new URL('../../../infrastructure/docker/', import.meta.url));
 const name = 'profitguard-test-' + randomUUID();
 const password = () => randomBytes(32).toString('hex');
 const adminPass = password(), ownerPass = password(), runtimePass = password();
@@ -20,6 +20,8 @@ try {
   const endpoint = process.env.DOCKER_CONTEXT || !process.env.DOCKER_HOST
     ? docker(['context','inspect','--format','{{.Endpoints.docker.Host}}']) : process.env.DOCKER_HOST;
   if (!endpoint.startsWith('unix:///') && !endpoint.startsWith('npipe:////./pipe/')) throw new Error('Local Docker socket required');
+  const image = docker(['build', '--quiet', '--file', fileURLToPath(new URL('../../../infrastructure/docker/database.Dockerfile', import.meta.url)), dockerDir]);
+  if (!/^sha256:[a-f0-9]{64}$/.test(image)) throw new Error('Expected a local PostgreSQL image ID');
   containerId = docker(['run','--detach','--name',name,'--label','profitguard.purpose=t03-test',
     '--user','postgres','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
     '--tmpfs','/var/lib/postgresql/data:rw,uid=70,gid=70,mode=0700',
