@@ -8,9 +8,11 @@
     "node": "24.23.0"
   },
   "scripts": {
-    "lint": "eslint apps/web/proxy.ts apps/web/app apps/web/tests services/api/src packages/contracts/src packages/financial-domain/src tests playwright.config.ts vitest.config.ts --max-warnings=0",
+    "lint": "eslint apps/web/proxy.ts apps/web/app apps/web/tests services/api/src services/api/tests services/api/scripts services/api/prisma.config.ts vitest.integration.config.ts packages/contracts/src packages/financial-domain/src tests playwright.config.ts vitest.config.ts --max-warnings=0",
     "typecheck": "pnpm -r typecheck && tsc -p tests/tsconfig.json",
-    "test": "vitest run",
+    "db:local:init": "node services/api/scripts/init-local.mjs",
+    "test:integration": "pnpm --filter @profitguard/api test:integration",
+    "test": "pnpm --filter @profitguard/api db:generate && vitest run",
     "contracts:generate": "node packages/contracts/src/generate.ts",
     "build": "pnpm -r build",
     "test:e2e": "playwright test"

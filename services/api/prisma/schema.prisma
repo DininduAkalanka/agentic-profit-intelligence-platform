@@ -1,0 +1,168 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum MemberRole {
+  owner
+  admin
+  reviewer
+  viewer
+}
+
+model Organization {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String       @db.VarChar(120)
+  timezone    String       @db.VarChar(64)
+  currency    String       @db.VarChar(3)
+  auditEvents AuditEvent[]
+  memberships Membership[]
+  invitations Invitation[]
+  suppliers   Supplier[]
+  products    Product[]
+
+  @@map("organizations")
+}
+
+model AuditEvent {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String       @map("tenant_id") @db.Uuid
+  actorIssuer  String       @map("actor_issuer")
+  actorSubject String       @map("actor_subject") @db.Uuid
+  action       String
+  targetId     String       @map("target_id") @db.Uuid
+  details      Json?
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+  @@map("audit_events")
+}
+
+model Membership {
+  email            String?       @db.VarChar(254)
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String        @map("tenant_id") @db.Uuid
+  issuer           String
+  subject          String        @db.Uuid
+  role             MemberRole
+  active           Boolean       @default(true)
+  organization     Organization  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  approvedMappings UnitMapping[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, issuer, subject])
+  @@index([issuer, subject, active])
+  @@map("memberships")
+}
+
+model Invitation {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String       @map("tenant_id") @db.Uuid
+  issuer       String
+  email        String       @db.VarChar(254)
+  role         MemberRole
+  tokenHash    String       @unique @map("token_hash") @db.Char(64)
+  expiresAt    DateTime     @map("expires_at") @db.Timestamptz(3)
+  acceptedAt   DateTime?    @map("accepted_at") @db.Timestamptz(3)
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@map("invitations")
+}
+
+model Supplier {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String        @map("tenant_id") @db.Uuid
+  name         String        @db.VarChar(120)
+  organization Organization  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  mappings     UnitMapping[]
+  invoices     Invoice[]
+
+  @@unique([tenantId, id])
+  @@map("suppliers")
+}
+
+model Product {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String        @map("tenant_id") @db.Uuid
+  name         String        @db.VarChar(120)
+  baseUnit     String        @map("base_unit")
+  organization Organization  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  mappings     UnitMapping[]
+  lines        InvoiceLine[]
+
+  @@unique([tenantId, id])
+  @@map("products")
+}
+
+model UnitMapping {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String        @map("tenant_id") @db.Uuid
+  supplierId       String        @map("supplier_id") @db.Uuid
+  productId        String        @map("product_id") @db.Uuid
+  approvedBy       String        @map("approved_by") @db.Uuid
+  baseUnitsPerPack Decimal       @map("base_units_per_pack") @db.Decimal(20, 6)
+  version          Int
+  supplier         Supplier      @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict)
+  product          Product       @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
+  lines            InvoiceLine[]
+  approver         Membership    @relation(fields: [tenantId, approvedBy], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, supplierId, productId, id])
+  @@map("unit_mappings")
+}
+
+model Invoice {
+  id         String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String            @map("tenant_id") @db.Uuid
+  supplierId String            @map("supplier_id") @db.Uuid
+  supplier   Supplier          @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict)
+  revisions  InvoiceRevision[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, supplierId, id])
+  @@map("invoices")
+}
+
+model InvoiceRevision {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  supplierId  String        @map("supplier_id") @db.Uuid
+  invoiceId   String        @map("invoice_id") @db.Uuid
+  revision    Int
+  invoiceDate DateTime      @map("invoice_date") @db.Date
+  currency    String        @db.VarChar(3)
+  invoice     Invoice       @relation(fields: [tenantId, supplierId, invoiceId], references: [tenantId, supplierId, id], onDelete: Restrict)
+  lines       InvoiceLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, supplierId, id])
+  @@unique([tenantId, invoiceId, revision])
+  @@map("invoice_revisions")
+}
+
+model InvoiceLine {
+  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String          @map("tenant_id") @db.Uuid
+  supplierId   String          @map("supplier_id") @db.Uuid
+  revisionId   String          @map("revision_id") @db.Uuid
+  productId    String          @map("product_id") @db.Uuid
+  mappingId    String?         @map("mapping_id") @db.Uuid
+  netCost      Decimal         @map("net_cost") @db.Decimal(16, 2)
+  baseQuantity Decimal         @map("base_quantity") @db.Decimal(20, 6)
+  revision     InvoiceRevision @relation(fields: [tenantId, supplierId, revisionId], references: [tenantId, supplierId, id], onDelete: Restrict)
+  product      Product         @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
+  mapping      UnitMapping?    @relation(fields: [tenantId, supplierId, productId, mappingId], references: [tenantId, supplierId, productId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@map("invoice_lines")
+}

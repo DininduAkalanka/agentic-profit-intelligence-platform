@@ -3,15 +3,28 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.json",
+    "db:generate": "prisma generate",
+    "typecheck": "pnpm db:generate && tsc --noEmit",
+    "build": "pnpm db:generate && tsc -p tsconfig.json",
+    "test:integration": "node scripts/test-db.mjs",
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@profitguard/contracts": "workspace:*",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "fastify": "5.12.8",
+    "jose": "6.2.19",
+    "zod": "4.6.7",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-fastify": "12.6.3",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "pg": "8.23.1",
+    "prisma": "7.10.1",
+    "@types/pg": "8.23.1"
   }
 }

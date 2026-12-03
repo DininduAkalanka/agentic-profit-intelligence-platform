@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { comparisonResultSchema, healthSchema, invoiceSchema, manualDraftSchema, manualRequestSchema, mockSchema } from './schemas.ts';
 
+import { tenantSchemas } from './tenancy.ts';
+
 const json = (schema: z.ZodType) => z.toJSONSchema(schema, { target: 'draft-2020-12' });
 const ref = (name: string) => ({ $ref: '#/components/schemas/' + name });
 const body = (name: string) => ({ 'application/json': { schema: ref(name) } });
@@ -12,12 +14,31 @@ const error = (description: string) => ({
   description, content: { 'application/problem+json': { schema: ref('Problem') } },
 });
 const schemas = {
+  ...Object.fromEntries(Object.entries(tenantSchemas).map(([name, schema]) => [name,json(schema)])),
   Health: json(healthSchema), ManualRequest: json(manualRequestSchema),
   InitialManualDraft: json(manualDraftSchema), Problem: json(problem),
 };
+const tenantParam = { in: 'path', name: 'tenantId', required: true, schema: { type: 'string', format: 'uuid' } };
+const memberParam = { ...tenantParam, name: 'memberId' };
+const afterParam = { in: 'query', name: 'after', schema: { type: 'string', format: 'uuid' } };
+function protectedOperation(operationId: string, output: keyof typeof tenantSchemas, status: string,
+  parameters: object[] = [], input?: keyof typeof tenantSchemas) {
+  return { operationId, 'x-implementation-status': 'implemented', security: [{ bearerAuth: [] }], parameters,
+    ...(input ? { requestBody: { required: true, content: body(input) } } : {}),
+    responses: { [status]: { description: 'Success', content: body(output) }, '401': error('Verified session required'),
+      '403': error('Role denied'), '404': error('Resource unavailable'), '409': error('Conflicting membership change'),
+      '422': error('Invalid request'), '503': error('Dependency unavailable') } };
+}
 export const openapi = {
   openapi: '3.1.1', info: { title: 'ProfitGuard local API', version: '1.0.0' },
   paths: {
+    '/api/v1/tenants': { get: protectedOperation('listWorkspaces','WorkspacePage','200',[afterParam]),
+      post: protectedOperation('createWorkspace','CreatedWorkspace','201',[],'WorkspaceInput') },
+    '/api/v1/tenants/{tenantId}/invitations': { post: protectedOperation('inviteMember','IssuedInvitation','201',[tenantParam],'InvitationInput') },
+    '/api/v1/invitations/accept': { post: protectedOperation('acceptInvitation','AcceptedMembership','200',[],'AcceptInvitation') },
+    '/api/v1/tenants/{tenantId}/members': { get: protectedOperation('listMembers','MemberPage','200',[tenantParam,afterParam]) },
+    '/api/v1/tenants/{tenantId}/members/{memberId}': { patch: protectedOperation('changeMember','ChangedMember','200',[tenantParam,memberParam],'ChangeMember') },
+    '/api/v1/tenants/{tenantId}/suppliers': { get: protectedOperation('listSuppliers','SupplierPage','200',[tenantParam,afterParam]) },
     '/api/v1/health': { get: {
       operationId: 'getHealth', 'x-implementation-status': 'implemented',
       responses: { '200': { description: 'Process is live', content: body('Health') } },

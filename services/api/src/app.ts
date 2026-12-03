@@ -3,6 +3,9 @@ import { Controller, Get, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 
+import { TENANCY, TenantAccess, type TenantSettings } from './tenancy/access.js';
+import { TenantController } from './tenancy/controller.js';
+
 @Controller('health')
 class HealthController {
   @Get()
@@ -11,12 +14,16 @@ class HealthController {
   }
 }
 
-@Module({ controllers: [HealthController] })
+@Module({ controllers: [HealthController, TenantController] })
 class AppModule {}
 
-export async function createApp(): Promise<NestFastifyApplication> {
+export async function createApp(settings?: TenantSettings): Promise<NestFastifyApplication> {
   const adapter = new FastifyAdapter({ logger: false, bodyLimit: 1024 });
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, {
+  adapter.getInstance().addHook('onRequest', async (request, reply) => {
+    if (request.url !== '/api/v1/health') reply.header('Cache-Control', 'private, no-store');
+  });
+  const module = { module: AppModule, providers: [{ provide: TENANCY, useValue: new TenantAccess(settings) }] };
+  const app = await NestFactory.create<NestFastifyApplication>(module, adapter, {
     logger: false,
   });
   app.setGlobalPrefix('api/v1');
