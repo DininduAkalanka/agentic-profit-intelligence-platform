@@ -8,6 +8,8 @@ ENV PATH=/opt/toolchain/node_modules/.bin:$PATH
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/web/package.json apps/web/package.json
 COPY services/api/package.json services/api/package.json
+COPY packages/contracts/package.json packages/contracts/package.json
+COPY packages/financial-domain/package.json packages/financial-domain/package.json
 
 FROM manifests AS build
 RUN pnpm install --frozen-lockfile --prod=false

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "source": {
+      "type": "string",
+      "const": "synthetic"
+    },
+    "invoice_number": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "due_date": {
+      "type": "null"
+    }
+  },
+  "required": [
+    "source",
+    "invoice_number",
+    "due_date"
+  ],
+  "additionalProperties": false
+}

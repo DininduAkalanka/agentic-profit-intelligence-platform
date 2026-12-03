@@ -4,14 +4,14 @@ import os
 from collections.abc import Mapping
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class MockInvoice(BaseModel):
     model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
 
     source: Literal["synthetic"]
-    invoice_number: str
+    invoice_number: str = Field(min_length=1, max_length=80)
     due_date: None
 
 

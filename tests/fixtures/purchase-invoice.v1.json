@@ -1,0 +1,32 @@
+{
+  "tenantId": "00000000-0000-4000-8000-000000000001",
+  "supplierId": "00000000-0000-4000-8000-000000000002",
+  "revisionId": "00000000-0000-4000-8000-000000000010",
+  "status": "approved",
+  "kind": "purchase",
+  "date": "2026-11-01",
+  "currency": "USD",
+  "freightBasis": "excluded",
+  "headerDiscount": "0.00",
+  "fees": "0.00",
+  "total": "20.00",
+  "lines": [
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "productId": "00000000-0000-4000-8000-000000000004",
+      "subtotal": "20.00",
+      "lineDiscount": "0.00",
+      "discountEligible": true,
+      "tax": "0.00",
+      "taxTreatment": "recoverable",
+      "quantity": "1",
+      "unit": "pack",
+      "baseUnit": "kg",
+      "pack": {
+        "mappingId": "00000000-0000-4000-8000-000000000005",
+        "factor": "10",
+        "unit": "kg"
+      }
+    }
+  ]
+}
