@@ -1,0 +1,12 @@
+{
+  "name": "@profitguard/contracts",
+  "private": true,
+  "type": "module",
+  "exports": "./src/schemas.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

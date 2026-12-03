@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "null"
+        },
+        "comparison": {
+          "type": "object",
+          "properties": {
+            "baselineRevisionId": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "pattern": "^[0-9a-f-]+$"
+                }
+              ]
+            },
+            "currentRevisionId": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "pattern": "^[0-9a-f-]+$"
+                }
+              ]
+            },
+            "baselineLineId": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "pattern": "^[0-9a-f-]+$"
+                }
+              ]
+            },
+            "currentLineId": {
+              "type": "string",
+              "allOf": [
+                {
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "pattern": "^[0-9a-f-]+$"
+                }
+              ]
+            },
+            "currency": {
+              "type": "string",
+              "enum": [
+                "USD",
+                "LKR"
+              ]
+            },
+            "baseUnit": {
+              "type": "string",
+              "enum": [
+                "g",
+                "kg",
+                "mL",
+                "L",
+                "each"
+              ]
+            },
+            "baselineCostBasis": {
+              "type": "object",
+              "properties": {
+                "netCost": {
+                  "type": "string",
+                  "maxLength": 21,
+                  "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                },
+                "baseQuantity": {
+                  "type": "string",
+                  "maxLength": 21,
+                  "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                }
+              },
+              "required": [
+                "netCost",
+                "baseQuantity"
+              ],
+              "additionalProperties": false
+            },
+            "currentCostBasis": {
+              "type": "object",
+              "properties": {
+                "netCost": {
+                  "type": "string",
+                  "maxLength": 21,
+                  "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                },
+                "baseQuantity": {
+                  "type": "string",
+                  "maxLength": 21,
+                  "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                }
+              },
+              "required": [
+                "netCost",
+                "baseQuantity"
+              ],
+              "additionalProperties": false
+            },
+            "baselineUnitCost": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,13})\\.[0-9]{6}$"
+            },
+            "currentUnitCost": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,13})\\.[0-9]{6}$"
+            },
+            "changePct": {
+              "type": "string",
+              "pattern": "^-?(?:0|[1-9][0-9]{0,39})\\.[0-9]{2}$"
+            },
+            "estimatedImpact": {
+              "type": "string",
+              "pattern": "^-?(?:0|[1-9][0-9]{0,13})\\.[0-9]{2}$"
+            },
+            "increaseAlert": {
+              "type": "boolean"
+            },
+            "baselineReconciliationDifference": {
+              "type": "string",
+              "pattern": "^-?(?:0|[1-9][0-9]{0,13})\\.[0-9]{2}$"
+            },
+            "currentReconciliationDifference": {
+              "type": "string",
+              "pattern": "^-?(?:0|[1-9][0-9]{0,13})\\.[0-9]{2}$"
+            }
+          },
+          "required": [
+            "baselineRevisionId",
+            "currentRevisionId",
+            "baselineLineId",
+            "currentLineId",
+            "currency",
+            "baseUnit",
+            "baselineCostBasis",
+            "currentCostBasis",
+            "baselineUnitCost",
+            "currentUnitCost",
+            "changePct",
+            "estimatedImpact",
+            "increaseAlert",
+            "baselineReconciliationDifference",
+            "currentReconciliationDifference"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "reason",
+        "comparison"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "baseline_not_earlier",
+            "different_basis",
+            "different_currency",
+            "different_party",
+            "discount_exceeds_subtotal",
+            "duplicate_line_id",
+            "incompatible_unit",
+            "invalid_currency_precision",
+            "invalid_invoice",
+            "invalid_quantity",
+            "invalid_threshold",
+            "missing_baseline",
+            "not_approved_purchase",
+            "numeric_overflow",
+            "total_mismatch",
+            "unexpected_pack_mapping",
+            "unknown_amount",
+            "unknown_basis",
+            "unknown_currency",
+            "unknown_discount_basis",
+            "unknown_pack",
+            "unknown_product",
+            "unknown_quantity",
+            "unknown_tax",
+            "unsupported_freight_basis",
+            "zero_baseline"
+          ]
+        },
+        "comparison": {
+          "type": "null"
+        }
+      },
+      "required": [
+        "reason",
+        "comparison"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

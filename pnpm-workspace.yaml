@@ -1,6 +1,8 @@
 packages:
   - apps/web
   - services/api
+  - packages/contracts
+  - packages/financial-domain
 
 strictPeerDependencies: true
 engineStrict: true

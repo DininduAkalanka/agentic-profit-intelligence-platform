@@ -1,0 +1,41 @@
+{
+  "valid": [
+    {
+      "source": "synthetic",
+      "invoice_number": "INV-001",
+      "due_date": null
+    }
+  ],
+  "invalid": [
+    {
+      "source": "live",
+      "invoice_number": "INV-001",
+      "due_date": null
+    },
+    {
+      "source": "synthetic",
+      "invoice_number": 1,
+      "due_date": null
+    },
+    {
+      "source": "synthetic",
+      "invoice_number": "",
+      "due_date": null
+    },
+    {
+      "source": "synthetic",
+      "invoice_number": "INV-001"
+    },
+    {
+      "source": "synthetic",
+      "invoice_number": "INV-001",
+      "due_date": "2026-11-01"
+    },
+    {
+      "source": "synthetic",
+      "invoice_number": "INV-001",
+      "due_date": null,
+      "tenantId": "injected"
+    }
+  ]
+}

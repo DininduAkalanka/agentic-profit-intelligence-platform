@@ -10,6 +10,8 @@
 !apps/web/postcss.config.mjs
 !apps/web/app/**/*.tsx
 !apps/web/app/**/*.css
+!packages/contracts/package.json
+!packages/financial-domain/package.json
 !services/api/package.json
 !services/api/tsconfig.json
 !services/api/src/**/*.ts

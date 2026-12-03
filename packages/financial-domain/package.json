@@ -1,0 +1,13 @@
+{
+  "name": "@profitguard/financial-domain",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@profitguard/contracts": "workspace:*",
+    "decimal.js": "10.6.0"
+  }
+}

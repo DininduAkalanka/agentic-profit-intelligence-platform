@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createApp } from '../../services/api/src/app';
 
+import { healthSchema } from '../../packages/contracts/src/schemas.ts';
+
 let app: Awaited<ReturnType<typeof createApp>>;
 
 beforeAll(async () => {
@@ -15,9 +17,12 @@ it('serves only process liveness via Fastify', async () => {
   const response = await app.inject({ method: 'GET', url: '/api/v1/health' });
   expect(response.statusCode).toBe(200);
   expect(response.json()).toEqual({ status: 'ok' });
+  expect(healthSchema.parse(response.json())).toEqual({ status: 'ok' });
 });
 
 it('exposes no tenant or document endpoint in the scaffold', async () => {
   const response = await app.inject({ method: 'GET', url: '/api/v1/documents' });
   expect(response.statusCode).toBe(404);
+  const manual = await app.inject({ method: 'POST', url: '/api/v1/tenants/00000000-0000-4000-8000-000000000001/documents', payload: { mode: 'manual' } });
+  expect(manual.statusCode).toBe(404);
 });
