@@ -1,0 +1,8 @@
+packages:
+  - apps/web
+  - services/api
+
+strictPeerDependencies: true
+engineStrict: true
+minimumReleaseAgeStrict: true
+storeDir: .tools/pnpm-store

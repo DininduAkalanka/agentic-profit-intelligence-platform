@@ -1,0 +1,16 @@
+**
+!package.json
+!pnpm-workspace.yaml
+!pnpm-lock.yaml
+!tsconfig.base.json
+!apps/web/package.json
+!apps/web/tsconfig.json
+!apps/web/proxy.ts
+!apps/web/next.config.mjs
+!apps/web/postcss.config.mjs
+!apps/web/app/**/*.tsx
+!apps/web/app/**/*.css
+!services/api/package.json
+!services/api/tsconfig.json
+!services/api/src/**/*.ts
+!infrastructure/docker/nginx.conf

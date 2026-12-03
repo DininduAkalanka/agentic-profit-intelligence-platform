@@ -1,0 +1,39 @@
+name: profitguard-t01
+x-local: &local
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+  networks: [local]
+
+services:
+  web:
+    <<: *local
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: web
+  api:
+    <<: *local
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: api
+  ingress:
+    <<: *local
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+      target: ingress
+    depends_on: [web, api]
+    ports: ["127.0.0.1:3000:3000", "127.0.0.1:3001:3001"]
+    networks: [local, entry]
+
+networks:
+  local:
+    internal: true
+  entry:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
