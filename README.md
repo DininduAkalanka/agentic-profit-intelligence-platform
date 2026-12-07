@@ -1,76 +1,586 @@
-# agentic-profit-intelligence-platform
+# Agentic Profit Intelligence Platform
 
-## ProfitGuard AI local development
+**Agentic profit intelligence for finance and procurement teams**
 
-The T01 demo pairs a synthetic invoice with its captured fields. The base demo exposes process liveness. The optional tenant stack below adds authenticated workspace operations. The fixed Python mock runs independently.
+The Agentic Profit Intelligence Platform is a multi-tenant software-as-a-service (SaaS) platform under development that aims to turn supplier invoices and purchasing records into reliable, actionable financial intelligence. It brings document review, cost reconciliation, normalized purchase-price comparisons and, ultimately, governed AI-assisted analysis into a single workflow.
 
-### Start the demo
+The design separates probabilistic AI assistance from deterministic financial calculations and authorized business decisions. Financial results should be reproducible from source records; uncertain information should be reviewed, not invented.
 
-From the repository root with Docker Compose and the local Linux engine running:
+![Stage](https://img.shields.io/badge/stage-development-blue) ![Node.js](https://img.shields.io/badge/Node.js-24.23.0-339933) ![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178C6) ![Python](https://img.shields.io/badge/Python-3.12-3776AB) ![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL-4169E1)
 
-```sh
+> **Development status:** The current `main` branch contains the T01 synthetic review scaffold, T02 financial contracts and calculation logic, and T03 local tenant API and persistence foundation. Live AI inference, production identity, document approval and autonomous agent execution are not available in the documented local demo. Proposed functionality is explicitly identified throughout this README.
+
+## Contents
+
+- [Business context](#business-context)
+- [Capabilities and delivery status](#capabilities-and-delivery-status)
+- [How the platform works](#how-the-platform-works)
+- [System architecture](#system-architecture)
+- [Agentic intelligence architecture](#agentic-intelligence-architecture)
+- [Financial domain design](#financial-domain-design)
+- [Data architecture](#data-architecture)
+- [Technology stack](#technology-stack)
+- [Repository structure](#repository-structure)
+- [API reference](#api-reference)
+- [Getting started](#getting-started)
+- [Testing and quality engineering](#testing-and-quality-engineering)
+- [Security and responsible AI](#security-and-responsible-ai)
+- [Production readiness](#production-readiness)
+- [Development roadmap](#development-roadmap)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Business context
+
+### The problem
+
+Organizations frequently review supplier invoices in spreadsheets, email threads and disconnected accounting systems. A purchasing cost can increase without immediately attracting attention, especially when suppliers change pack sizes, units or invoice formats. Manual comparisons may conceal the actual unit price; inconsistent tax treatment or missing quantities can produce misleading conclusions. Late detection leaves less time to investigate a cost increase or negotiate with a supplier.
+
+| Business challenge | Intended platform response |
+| --- | --- |
+| Repetitive invoice data entry | Assisted document capture with source-based review |
+| Hidden increases in purchasing costs | Like-for-like unit-price comparisons against approved historical records |
+| Inconsistent units, packs and taxes | Explicit normalization and reconciliation; reject non-comparable records |
+| Unclear reasons for cost alerts | Return calculation inputs, source revision IDs and reasons for unavailable comparisons |
+| Fragmented financial visibility | Consolidated, tenant-scoped intelligence and reporting |
+| Risk of uncontrolled AI automation | Bounded tools, explicit policy checks and human authorization |
+
+### Who it is for
+
+| User | Business need |
+| --- | --- |
+| Business owners and operations leaders | Understand cost pressures and prioritize investigations |
+| Finance and accounts-payable teams | Review invoice evidence, reconcile totals and resolve discrepancies |
+| Procurement managers | Identify supplier price changes and evaluate purchasing decisions |
+| Controllers and analysts | Trace financial insights to approved records and calculation methods |
+| Workspace administrators | Manage organization membership and access boundaries |
+
+Initial target customers are proposed to be small and medium-sized retailers, wholesalers, distributors, food-service businesses and manufacturers with recurring supplier purchases. These are intended use cases, not claims about existing customers.
+
+### Product scope
+
+The platform focuses on purchase-cost intelligence and decision support. It is not a general ledger, statutory accounting system, payment processor or autonomous purchasing authority. Full gross-margin reporting requires validated revenue and cost-of-goods-sold data; invoice cost increases alone do not establish actual profit loss.
+
+## Capabilities and delivery status
+
+| Capability | Status on reviewed branch |
+| --- | --- |
+| Synthetic invoice and read-only field review | T01 — implemented scaffold |
+| Process liveness endpoint | T01 — implemented |
+| Offline Python synthetic invoice fixture | T01 — implemented, independent of web/API runtime |
+| Versioned financial and API contracts | T02 — implemented |
+| Invoice reconciliation and normalized purchase comparisons | T02 — implemented domain functions; not a complete user workflow |
+| Local verified identity, organizations, members and invitations | T03 — implemented API foundation |
+| Tenant-scoped supplier listing and PostgreSQL persistence | T03 — implemented local foundation |
+| Supplier, product, unit mapping and invoice revision entities | Defined in Prisma schema; schema presence does not imply a complete CRUD API |
+| Manual document draft creation | T04 — planned in OpenAPI |
+| Real upload, OCR, extraction and approval | Planned |
+| Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
+| Margin dashboards, anomaly monitoring and procurement recommendations | Product direction; requires additional implementation and data |
+
+## How the platform works
+
+The intended business workflow is to collect an invoice, extract candidate fields, let an authorized reviewer resolve uncertainty, validate the financial record, compare it with eligible historical purchases and present evidence-backed findings. The current implementation demonstrates only the components identified in the delivery table.
+
+```mermaid
+flowchart LR
+    A[Supplier invoice] --> B[Capture candidate fields]
+    B --> C[Human review]
+    C --> D[Validate and reconcile]
+    D --> E[Approved revision]
+    E --> F[Normalize purchase units]
+    F --> G[Compare historical costs]
+    G --> H[Evidence-backed insight]
+    H --> I[Business decision]
+```
+
+*Target end-to-end workflow. T01 demonstrates the review interface; T02 provides financial logic; T03 provides identity and persistence foundations. The complete flow is not yet connected.*
+
+## System architecture
+
+### Current local deployment
+
+The project is a TypeScript monorepo with a separate Python intelligence scaffold. Docker Compose provides a local ingress, web application and API. An optional overlay adds PostgreSQL and a one-time migration process. Shared contracts and financial functions live in workspace packages; the financial package is independently exercised by tests rather than presented as a live analysis endpoint.
+
+```mermaid
+flowchart TB
+    U[Browser / local API client]
+    subgraph HOST[Local Docker environment]
+        N[NGINX ingress]
+        subgraph NET[Internal network]
+            W[Next.js web :3000]
+            A[NestJS / Fastify API :3001]
+            subgraph T03[Optional tenancy overlay]
+                M[Prisma migration job]
+                D[(PostgreSQL)]
+                M --> D
+            end
+            A -->|Restricted runtime connection| D
+        end
+        N --> W
+        N --> A
+    end
+    U -->|Loopback ports 3000 and 3001| N
+    subgraph DEV[Separate development and test components]
+        C[Versioned contracts]
+        F[Financial domain functions]
+        P[Python synthetic mock]
+        T[Contract and financial tests]
+        F --> C
+        T --> F
+        T --> C
+    end
+    A -.->|Shared definitions| C
+```
+
+The base stack does not require PostgreSQL or the Python container. The overlay enables tenant persistence; the Python mock is run separately and is not a live API dependency.
+
+### Frontend architecture
+
+The web application is built with Next.js App Router, React and TypeScript, with Tailwind CSS tooling. The current home page renders a fixed invoice and a parallel read-only field view, preserving an unknown due date rather than substituting a value. It includes a skip link, structured headings and a semantic line-item table. The web runtime is exposed through NGINX.
+
+```mermaid
+flowchart LR
+    B[Browser] --> N[NGINX]
+    N --> R[Next.js App Router]
+    R --> P[Invoice review page]
+    P --> S[Source invoice preview]
+    P --> D[Read-only captured details]
+```
+
+For subsequent releases, introduce feature-oriented modules for document intake, review, supplier intelligence, dashboards and workspace administration. Server-side authorization remains mandatory even when the UI hides restricted controls. Use accessible keyboard interactions, loading and error states, explicit confidence indicators and source references for every suggested field.
+
+### Backend architecture
+
+The API uses NestJS with Fastify and TypeScript. The entry point constructs the application from environment-based settings and enables graceful shutdown. Prisma provides PostgreSQL access; `jose` supports token verification and Zod/shared contracts define validation boundaries. The tenant overlay supplies local public verification keys and a restricted database connection.
+
+```mermaid
+flowchart LR
+    Q[HTTP request] --> A[NestJS / Fastify application]
+    A --> H[Health endpoint]
+    A --> I[Identity and access boundary]
+    I --> T[Tenant operations]
+    T --> P[Prisma persistence]
+    P --> D[(PostgreSQL)]
+    C[Shared contracts] -.-> A
+```
+
+This is a responsibility-level view, not a claim about every internal class. Keep transport, authorization, business rules and persistence separate. The application layer must select authorized historical revisions before invoking pure financial functions; those functions do not replace access checks.
+
+### Architectural decisions
+
+| Decision | Rationale | Trade-off |
+| --- | --- | --- |
+| pnpm monorepo | Coordinates web, API, contracts and financial changes | Workspace dependencies require disciplined build and version management |
+| Independent Python scaffold | Provides a future boundary for extraction and AI tooling without forcing inference into the API | Cross-language contract compatibility must be tested |
+| Deterministic finance package | Enables repeatable results and direct unit testing | Unsupported financial cases must fail explicitly |
+| PostgreSQL and Prisma | Relational integrity, transactions and migrations suit tenant-owned financial records | Schema and SQL policies require careful review |
+| NGINX and internal containers | Central local entry point with fewer exposed services | Production TLS, ingress scaling and deployment controls remain separate work |
+
+## Agentic intelligence architecture
+
+**Target design — not currently implemented.** The existing Python component is a deterministic synthetic fixture, not an agent, OCR engine or LLM-powered service. A live model provider, vector database, agent framework and queue have not been established by the reviewed files. The following architecture is a recommendation for future implementation, not a description of deployed services.
+
+Prefer a bounded, stateful workflow over an unconstrained group of conversational agents. Start with one orchestrator and specialized capabilities; introduce independently deployed agents only when workload, ownership or evaluation results justify the complexity.
+
+```mermaid
+flowchart TB
+    U[Authorized reviewer] --> API[Application API]
+    API --> J[Durable job / workflow state]
+    J --> O[Policy-aware orchestrator]
+    O --> E[Document extraction capability]
+    E --> V[Schema and evidence validation]
+    V --> H{Review required?}
+    H -->|Yes| R[Human review queue]
+    R -->|Corrected fields| V
+    H -->|No| G[Approval gate]
+    R -->|Authorized approval after validation| G
+    G -->|Approved| F[Deterministic financial tools]
+    F --> C[Cost comparison and anomaly analysis]
+    C --> X[Evidence-grounded explanation]
+    X --> P[Policy and output checks]
+    P --> UI[Findings and recommendations]
+    G -->|Rejected| STOP[Record reason and stop]
+    E -.-> L[Controlled model provider]
+    X -.-> L
+    F --> DB[(Authorized financial records)]
+    O --> AUD[(Workflow and audit records)]
+    P --> AUD
+```
+
+### Proposed agent responsibilities and boundaries
+
+| Capability | Input and output | Guardrail |
+| --- | --- | --- |
+| Orchestrator | Job context → bounded next action | Explicit workflow transitions, timeout, retry and cost limits |
+| Extraction | Invoice content → candidate fields and source locations | Structured output; unknown fields remain unknown; document content is untrusted |
+| Validation | Candidate fields → discrepancies and review reasons | Deterministic schema, arithmetic and eligibility rules |
+| Financial analysis | Authorized approved revisions → calculated metrics | Invoke exact financial tools; no model-generated arithmetic as authoritative data |
+| Anomaly analysis | Verified metrics → prioritized findings | Thresholds and evidence; do not assert fraud from an anomaly |
+| Explanation | Verified results → readable explanation | Cite source records and abstain on missing evidence |
+| Recommendation | Findings → suggested follow-up | Advisory only; no payments, supplier commitments or autonomous approval |
+
+### Workflow state and failure handling
+
+```mermaid
+stateDiagram-v2
+    [*] --> Received
+    Received --> Extracting
+    Extracting --> NeedsReview: Candidate fields ready
+    Extracting --> Failed: Processing failure
+    NeedsReview --> Validating: Reviewer submits
+    Validating --> NeedsReview: Missing or inconsistent fields
+    Validating --> AwaitingApproval: Validated
+    AwaitingApproval --> Approved: Authorized approval
+    AwaitingApproval --> Rejected: Rejected
+    Approved --> Analyzing
+    Analyzing --> Completed
+    Analyzing --> Failed: Bounded retries exhausted
+    Rejected --> [*]
+    Completed --> [*]
+    Failed --> [*]
+```
+
+*Proposed lifecycle; these are not existing database status values.* Persist transitions with tenant ID, job ID, source revision, policy version and actor. Apply idempotent processing, bounded retries, dead-letter handling and explicit reprocessing. A failed AI call must never approve an invoice or overwrite an authoritative record. Use a provider adapter with structured output and model/version metadata; add retrieval only when grounded explanations genuinely require additional authorized documents. Do not give models unrestricted SQL, shell access or cross-tenant retrieval.
+
+## Financial domain design
+
+The financial package exposes `reconcileInvoice` and `comparePurchases`. Its design compares approved, eligible purchasing observations on a consistent basis. The caller is responsible for selecting authorized active revisions and historical baselines.
+
+For a normalized quantity `q` and comparable net cost `c`:
+
+```text
+Unit cost = c / q
+Percentage change = ((current unit cost - baseline unit cost) / baseline unit cost) × 100
+Estimated cost impact = (current unit cost - baseline unit cost) × current quantity
+```
+
+The implementation retains exact intermediate values for threshold decisions and rounds returned presentation amounts. It validates comparable tenant, supplier, currency, product, base unit, tax treatment and chronological order. A missing baseline, incompatible basis or zero baseline must yield an unavailable result rather than a fabricated comparison. The supported synthetic scope is USD/LKR and explicit pack mappings with known tax treatment; freight is excluded from the comparison basis.
+
+### Illustrative business example
+
+| Observation | Earlier purchase | Current purchase |
+| --- | ---: | ---: |
+| Net cost | USD 100.00 | USD 120.00 |
+| Comparable quantity | 50 kg | 50 kg |
+| Unit cost | USD 2.00/kg | USD 2.40/kg |
+
+The increase is **20%**, equivalent to an estimated additional USD 20 for the current quantity. With the domain function's default 5% threshold this would qualify as an increase alert, assuming all other eligibility conditions are met. This is a worked example, not captured customer data or an actual API response. The result measures purchase-cost impact, not net profit or realized savings.
+
+The package returns baseline/current revision and line identifiers, cost and quantity inputs, unit costs, percentage change, estimated impact, alert status and reconciliation differences. Reasons for unavailable results should remain visible to downstream users. See [`packages/financial-domain/src/index.ts`](packages/financial-domain/src/index.ts) and [`reconcile.ts`](packages/financial-domain/src/reconcile.ts).
+
+## Data architecture
+
+PostgreSQL is the relational persistence foundation. The current [Prisma schema](services/api/prisma/schema.prisma) defines the following entities. The diagram shows relationships, not every physical constraint or column.
+
+```mermaid
+erDiagram
+    ORGANIZATION ||--o{ MEMBERSHIP : contains
+    ORGANIZATION ||--o{ INVITATION : issues
+    ORGANIZATION ||--o{ AUDIT_EVENT : records
+    ORGANIZATION ||--o{ SUPPLIER : owns
+    ORGANIZATION ||--o{ PRODUCT : owns
+    SUPPLIER ||--o{ UNIT_MAPPING : defines
+    PRODUCT ||--o{ UNIT_MAPPING : maps
+    MEMBERSHIP ||--o{ UNIT_MAPPING : approves
+    SUPPLIER ||--o{ INVOICE : provides
+    INVOICE ||--o{ INVOICE_REVISION : versions
+    INVOICE_REVISION ||--o{ INVOICE_LINE : contains
+    PRODUCT ||--o{ INVOICE_LINE : identifies
+    UNIT_MAPPING o|--o{ INVOICE_LINE : normalizes
+```
+
+| Entity (Prisma name) | Responsibility |
+| --- | --- |
+| `Organization` | Tenant boundary, name, currency and timezone |
+| `Membership` | Identity issuer/subject, role and active membership |
+| `Invitation` | Recipient, assigned role, token hash, expiration and acceptance |
+| `AuditEvent` | Tenant, actor, action, target, details and timestamp |
+| `Supplier` | Tenant-owned supplier identity |
+| `Product` | Tenant-owned product and reference unit |
+| `UnitMapping` | Supplier/product pack conversion, version and approving member |
+| `Invoice` | Supplier-linked purchasing document identity |
+| `InvoiceRevision` | Revision number, invoice date and currency |
+| `InvoiceLine` | Product, optional mapping, comparable cost and quantity |
+
+Key integrity choices include UUID identifiers, tenant-aware composite foreign keys and revision uniqueness. Invoice-line costs use `Decimal(16,2)` and base quantities use `Decimal(20,6)`; unit mapping factors use `Decimal(20,6)`. Membership identity is scoped by tenant, issuer and subject. The role enumeration contains `owner`, `admin`, `reviewer` and `viewer`. Consult migrations and API policy code for the exact permissions and database enforcement rules; role names alone are not an authorization matrix.
+
+Future schema changes should introduce explicit workflow state, source document provenance, extraction runs, approval records and findings only after corresponding invariants and authorization rules have been specified. Do not infer that these exist from the conceptual workflow.
+
+## Technology stack
+
+Versions below are drawn from repository manifests, not recommendations to install the latest releases.
+
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| Web | Next.js 16.4.6, React 19.3.1 | Review interface and web application |
+| Styling | Tailwind CSS 4.3.5 | UI styling toolchain |
+| Language | TypeScript 5.9.3, Node.js 24.23.0 | Shared types, API and web runtime |
+| API | NestJS 12.6.3, Fastify 5.12.8 | HTTP application and transport |
+| Validation and identity | Zod 4.6.7, jose 6.2.19 | Runtime validation and token handling |
+| Persistence | PostgreSQL, Prisma 7.10.1, adapter-pg | Relational data and migrations |
+| Intelligence scaffold | Python 3.12, Pydantic 2.14.4, uv | Strict offline fixture and future intelligence boundary |
+| Contracts | OpenAPI, JSON Schema validation, shared TypeScript definitions | Versioned interfaces and cross-language compatibility |
+| Infrastructure | Docker, Docker Compose, NGINX | Reproducible local runtime and ingress |
+| Quality | ESLint, TypeScript, Vitest, Playwright, pytest, Ruff, Pyright | Static, unit, integration and browser checks |
+| Workspace | pnpm 12.21.0 | Dependency management and coordinated scripts |
+
+## Repository structure
+
+Selected verified paths (not an exhaustive file inventory):
+
+```text
+agentic-profit-intelligence-platform/
+├── apps/
+│   └── web/                         # Next.js application
+│       ├── app/page.tsx             # Synthetic invoice review
+│       └── package.json
+├── services/
+│   ├── api/                         # NestJS / Fastify API
+│   │   ├── src/main.ts              # Application entry point
+│   │   ├── prisma/schema.prisma     # Relational model
+│   │   ├── scripts/                 # Local setup and integration tooling
+│   │   └── package.json
+│   └── intelligence/                # Independent Python scaffold
+│       ├── src/profitguard/mock.py   # Deterministic fixture
+│       └── pyproject.toml
+├── packages/
+│   ├── contracts/                    # Shared definitions and generation
+│   │   └── v1/openapi.json           # Versioned API description
+│   └── financial-domain/
+│       └── src/                      # Reconciliation and cost comparisons
+├── infrastructure/
+│   └── docker/                       # Dockerfiles and ingress configuration
+├── tests/                            # Workspace-level checks
+├── compose.yaml                      # Base demo
+├── compose.tenancy.yaml              # Optional persistence and identity overlay
+├── package.json                      # Workspace commands and pinned toolchain
+├── pnpm-lock.yaml
+├── pnpm-workspace.yaml
+├── playwright.config.ts
+├── vitest.config.ts
+└── vitest.integration.config.ts
+```
+
+## API reference
+
+The authoritative machine-readable contract is [`packages/contracts/v1/openapi.json`](packages/contracts/v1/openapi.json). The local base URL is `http://127.0.0.1:3001/api/v1`. The health endpoint is available in the base demo; tenant operations require the optional overlay and verified identity.
+
+| Method | Path (relative to `/api/v1`) | Purpose | Status |
+| --- | --- | --- | --- |
+| GET | `/health` | Process liveness | Implemented |
+| GET | `/tenants` | List accessible workspaces | Implemented |
+| POST | `/tenants` | Create workspace | Implemented |
+| POST | `/tenants/{tenantId}/invitations` | Create invitation | Implemented |
+| POST | `/invitations/accept` | Accept invitation | Implemented |
+| GET | `/tenants/{tenantId}/members` | List members | Implemented |
+| PATCH | `/tenants/{tenantId}/members/{memberId}` | Change membership | Implemented |
+| GET | `/tenants/{tenantId}/suppliers` | List suppliers | Implemented |
+| POST | `/tenants/{tenantId}/documents` | Create manual review draft | Planned (T04) |
+
+Authenticated operations use bearer tokens. Read operations with pagination and error responses are defined by OpenAPI. The planned document endpoint specifies an `Idempotency-Key`; it should not be advertised as callable until implemented. Health is liveness, not proof that the database or AI dependencies are ready.
+
+## Getting started
+
+### Prerequisites
+
+- Git and Docker with Docker Compose v2 and a running Linux-container engine.
+- Node.js 24.23.0 and pnpm 12.21.0 for native workspace commands and the tenant initializer.
+- Sufficient network access for the initial dependency/image downloads. On Windows, use Docker Desktop in Linux-container mode.
+- Free local ports 3000 and 3001.
+
+### 1. Clone and run the synthetic demo
+
+```bash
+git clone https://github.com/DininduAkalanka/agentic-profit-intelligence-platform.git
+cd agentic-profit-intelligence-platform
 docker compose up --build --detach --wait
 ```
 
-Open [the invoice review page](http://127.0.0.1:3000/) or [the API health response](http://127.0.0.1:3001/api/v1/health). The first build downloads pinned dependencies. Only the ingress publishes host ports. Both services run as non-root users on an internal network. Stop the project with `docker compose down`.
+| Interface | URL |
+| --- | --- |
+| Invoice review | <http://127.0.0.1:3000/> |
+| API liveness | <http://127.0.0.1:3001/api/v1/health> |
 
-### Check the TypeScript workspace
-
-Use Node 24.23.0 and pnpm 12.21.0. Run these commands from the root. Set `NEXT_TELEMETRY_DISABLED=1` for native Next.js commands. Compose sets it automatically.
-
-```sh
-pnpm install --frozen-lockfile
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm exec playwright install chromium --only-shell
-pnpm test:e2e
+```bash
+docker compose ps
+docker compose logs --tail=100 api
+docker compose down
 ```
 
-The browser test starts its own web process on 127.0.0.1:3000. Stop Compose before running it. Playwright writes mobile, tablet and desktop screenshots under `test-results/`.
+No live AI provider credentials are needed. The sample is synthetic and read-only.
 
-### Check the Python mock
+### 2. Run authenticated workspace operations (optional)
 
-The test image uses Python 3.12.16 and uv 0.13.12. After the build, the checks run with networking disabled.
+Stop the base stack first if necessary. From the repository root:
 
-```sh
-docker build -t profitguard-t01-python:local services/intelligence
-docker run --rm --network none profitguard-t01-python:local uv run --locked ruff check .
-docker run --rm --network none profitguard-t01-python:local uv run --locked pyright
-docker run --rm --network none profitguard-t01-python:local
-docker run --rm --network none profitguard-t01-python:local uv run --locked python -m profitguard.mock
-```
-
-The mock emits a fixed invoice number and a null due date. Conflicting live or paid mode settings cause an error. This local scaffold uses synthetic data. The optional T03 stack adds verified identity and database persistence. Invoice approval and live inference are outside the demo.
-
-### Check the T02 financial contracts
-
-Run `pnpm test` for the synthetic financial examples, cross-language fixture checks and OpenAPI validation. Run `pnpm contracts:generate` after changing a wire definition. The suite compares generated content with the committed [v1 contracts](packages/contracts/v1). The OpenAPI document marks the manual-draft operation as planned.
-
-The [financial domain package](packages/financial-domain/src/index.ts) takes two authorized, approved purchase revisions and their selected line IDs. It returns the original cost and quantity used for each unit price, a display percentage, an estimated cost difference and an increase flag. An unavailable comparison has a reason. The synthetic scope covers USD and LKR, explicitly mapped packs, known tax treatment and freight-excluded prices. The demo page continues to show the fixed invoice.
-
-### Run the local tenant API
-
-Use Node 24.23.0, pnpm 12.21.0 and the local Docker engine. From the repository root, run:
-
-```sh
+```bash
 pnpm install --frozen-lockfile
 pnpm db:local:init
 docker compose -f compose.yaml -f compose.tenancy.yaml up --build -d
 ```
 
-The database uses a named volume on the internal Docker network. A one-shot service applies the reviewed Prisma migrations with the migration login. The API receives the restricted database URL and the public verification key. The initializer keeps local passwords and two one-hour synthetic bearer tokens under the ignored `.tools/t03-local/` directory. Running it again renews the synthetic keys and tokens and preserves database passwords. Recreate the API service after renewal so it loads the new public key. The synthetic identities are `owner@example.test` and `reviewer@example.test`.
+The initializer writes local-only credentials and short-lived synthetic bearer tokens beneath the ignored `.tools/t03-local/` directory. The overlay stores PostgreSQL data in a named volume and applies migrations before starting the API with runtime credentials. The local synthetic identities are `owner@example.test` and `reviewer@example.test`; they are not production accounts.
 
-For example, run these PowerShell commands to create a workspace and list its members on loopback. The sample uses the local owner fixture.
+Example using PowerShell:
 
 ```powershell
-$headers = @{ Authorization = 'Bearer ' + (Get-Content -Raw .tools/t03-local/owner.token).Trim() }
 $api = 'http://127.0.0.1:3001/api/v1'
-$workspace = Invoke-RestMethod -Method Post -Uri "$api/tenants" -Headers $headers -ContentType 'application/json' -Body '{"name":"Demo workspace","timezone":"Asia/Colombo","currency":"USD"}'
+$token = (Get-Content -Raw .tools/t03-local/owner.token).Trim()
+$headers = @{ Authorization = "Bearer $token" }
+$body = @{ name = 'Demo workspace'; timezone = 'Asia/Colombo'; currency = 'USD' } | ConvertTo-Json
+$workspace = Invoke-RestMethod -Method Post -Uri "$api/tenants" -Headers $headers -ContentType 'application/json' -Body $body
 Invoke-RestMethod -Uri "$api/tenants/$($workspace.id)/members" -Headers $headers
 ```
 
-The [OpenAPI document](packages/contracts/v1/openapi.json) covers workspace creation, membership lists, one-use invitations, revocation and supplier reads. Invitation acceptance requires a verified email claim matching the intended recipient. Membership updates are audited in the same transaction. Bring the project down with `docker compose -f compose.yaml -f compose.tenancy.yaml down` to keep the database volume for the next session. The default T01 demo still runs with the base Compose file alone.
+If tokens expire, run `pnpm db:local:init` again and recreate the API container to load the refreshed verification key:
 
-Run `pnpm test:integration` to start a separate disposable PostgreSQL cluster with generated passwords. The harness verifies clean migration and replay, two-tenant isolation, membership permissions, pool reuse and rollback, composite foreign keys and the 5.005% financial threshold. It cleans up its own container. Hosted identity, customer data and invoice approval are outside this local workflow.
+```bash
+pnpm db:local:init
+docker compose -f compose.yaml -f compose.tenancy.yaml up -d --force-recreate api
+```
+
+To stop while retaining database data:
+
+```bash
+docker compose -f compose.yaml -f compose.tenancy.yaml down
+```
+
+Do not use `down -v` unless you intend to delete the local persisted database.
+
+### 3. Run the Python fixture independently
+
+```bash
+docker build -t agentic-profit-intelligence-python:local services/intelligence
+docker run --rm --network none agentic-profit-intelligence-python:local uv run --locked python -m profitguard.mock
+```
+
+The fixture returns a synthetic invoice identifier and a null due date. It rejects non-mock or paid/live settings; it is not connected to the web demo.
+
+### Configuration boundaries
+
+| Configuration | Purpose |
+| --- | --- |
+| `HOST` | API binding address; entry point defaults to loopback |
+| `NEXT_TELEMETRY_DISABLED=1` | Disable Next.js telemetry for native development |
+| `DATABASE_URL_FILE` | Runtime DB connection supplied via local Compose secret |
+| `MIGRATION_DATABASE_URL_FILE` | Separate migration credential file |
+| `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_PUBLIC_JWKS_FILE` | Local identity verification configuration |
+| `AI_MODE=mock` | Only supported Python fixture mode |
+| `ALLOW_LIVE_AI=false`, `ALLOW_PAID_USAGE=false` | Preserve offline mock-only behavior |
+
+Use the initializer rather than creating or publishing credential files manually. Do not commit `.tools/t03-local/`, private keys, database passwords, tokens or real invoices.
+
+## Testing and quality engineering
+
+Run from the repository root with the pinned toolchain:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm test:integration
+```
+
+For native Next.js commands, disable telemetry (`export NEXT_TELEMETRY_DISABLED=1` in Bash or `$env:NEXT_TELEMETRY_DISABLED='1'` in PowerShell). Stop Compose before browser tests to avoid port conflicts.
+
+```bash
+pnpm exec playwright install chromium --only-shell
+pnpm test:e2e
+```
+
+For Python checks after building the fixture image:
+
+```bash
+docker run --rm --network none agentic-profit-intelligence-python:local uv run --locked ruff check .
+docker run --rm --network none agentic-profit-intelligence-python:local uv run --locked pyright
+docker run --rm --network none agentic-profit-intelligence-python:local
+```
+
+| Existing test surface | Purpose |
+| --- | --- |
+| Static checks | ESLint, TypeScript, Ruff and strict Pyright |
+| Financial and contract tests | Synthetic financial cases, schema and cross-language fixture consistency |
+| PostgreSQL integration | Disposable cluster, migrations/replay, cross-tenant isolation, permissions, pool reuse, rollback and composite keys |
+| Numerical boundaries | Exact threshold behavior including the documented 5.005% case |
+| Browser checks | Responsive review page across mobile, tablet and desktop; screenshots in `test-results/` |
+| Offline Python checks | Deterministic fixture behavior without runtime network access |
+
+Regenerate versioned contracts after changing their source definitions:
+
+```bash
+pnpm contracts:generate
+pnpm test
+```
+
+### Recommended release quality gates
+
+Before live inference or production deployment, require authorization-negative tests, dependency and secret scanning, migration/backup restore tests, accessibility checks, load and resilience tests, and a versioned AI evaluation dataset. Evaluate field-level extraction accuracy, numeric reconciliation, unsupported-answer handling, source attribution, prompt-injection resistance, tenant isolation, latency and per-document cost. Use regression thresholds established from representative approved data, not invented performance figures. Do not claim passing CI or test coverage without a recorded run.
+
+## Security and responsible AI
+
+### Current local controls
+
+- Local ingress is loopback-bound; internal services are isolated from direct host exposure.
+- Runtime images use non-root execution; Compose applies read-only filesystems, capability dropping and no-new-privileges settings.
+- Database bootstrap separates migration ownership from restricted application access; both configured roles disallow superuser and RLS bypass privileges.
+- Tenant-aware keys protect relational boundaries; membership and invitation operations use verified identity, with membership changes documented as transactionally audited.
+- Invitation acceptance is constrained to the verified recipient email; token hashes and expiration are part of the model.
+- Python mock mode explicitly rejects live or paid inference settings.
+
+These controls are local engineering foundations, not a certification or an independently verified production security assessment.
+
+### Required safeguards for live intelligence (proposed)
+
+Treat documents and model outputs as untrusted. Enforce tenant and role checks in the application and database access path, never solely in prompts. Validate structured output against schemas and reconcile all financial values before persistence. Require human authorization for financial state changes; expose only allowlisted tools with scoped credentials. Use encrypted transport/storage, restricted network egress, secret rotation, retention/deletion policies and sanitized logs. Record source lineage and model/configuration versions for material AI outputs. Establish an incident process and an immediate live-inference disable control. Evaluate security against OWASP ASVS and OWASP guidance for LLM applications, and AI risk management against NIST AI RMF as appropriate; these are recommended references, not compliance claims.
+
+Report suspected vulnerabilities privately to repository maintainers rather than publishing credentials or exploit details in public issues. Use synthetic records during development.
+
+## Production readiness
+
+The documented Compose topology is intended for local development, not public customer hosting. Before onboarding real organizations, establish and verify the following architecture and operational controls.
+
+| Area | Recommended production design |
+| --- | --- |
+| Edge | TLS, controlled ingress, request size/rate limits and abuse protection |
+| Identity | Hosted identity with verified claims, key rotation, session revocation and tenant membership policies |
+| Runtime | Independently scalable web/API and, when implemented, isolated intelligence workers |
+| Data | Managed PostgreSQL with restricted runtime role, encrypted backups, restore drills and reviewed migrations |
+| Document storage | Private object storage, tenant scoping, content validation, malware scanning and retention |
+| Workflow execution | Durable jobs, leases, idempotency, bounded retries and dead-letter recovery |
+| Observability | Structured redacted logs, metrics, traces and correlated audit events |
+| Reliability | Separate readiness checks, service objectives, alerting and tested rollback/recovery procedures |
+| Delivery | Automated review gates, immutable build artifacts, vulnerability scanning and environment approval |
+| AI governance | Provider review, evaluation gates, spend limits, auditability and human escalation |
+
+Suggested operational measurements: extraction quality by field, reconciliation failure rate, review turnaround, false-alert rate, API availability/latency, queue age and inference spend. Establish measurable service objectives and recovery targets with stakeholders before production. No cloud provider or deployment platform is prescribed by the current code review.
+
+## Development roadmap
+
+| Milestone | Scope | Exit criteria |
+| --- | --- | --- |
+| T01 | Synthetic review and offline intelligence fixture | Reproducible local demo and browser/fixture checks |
+| T02 | Financial contracts and domain calculations | Deterministic reconciliation/comparison and contract compatibility |
+| T03 | Local identity, tenancy and persistence | Verified workspace operations and tenant integration checks |
+| T04 (contract planned) | Manual draft creation and review workflow | Authorized, idempotent creation with persisted provenance and tests |
+| Proposed next | Real document intake and extraction | Secure upload, structured extraction, review and approval gates |
+| Proposed next | Agentic analysis | Durable orchestration, controlled tools, evaluation and evidence-backed findings |
+| Proposed next | Business reporting and deployment | Verified revenue/COGS inputs, reporting, operational readiness and customer validation |
+
+T01–T03 describe the repository's current foundations, not independent release acceptance or production certification. Later sequencing is a suggested engineering roadmap, not a commitment or release schedule.
+
+## Contributing
+
+Contributions should preserve deterministic financial behavior, tenant isolation and versioned interfaces. Keep changes small and reviewable, document business-rule changes, and add regression tests before altering calculation or authorization semantics. Generate and check contracts after changing wire definitions; review database migrations and negative authorization cases. Use synthetic fixtures only, keep credentials out of commits and run the relevant checks before requesting review.
+
+For significant changes, record context, decision, alternatives and consequences in an architecture decision record (ADR). Consider adding dedicated `CONTRIBUTING.md`, `SECURITY.md`, a threat model, API documentation and deployment runbooks as the project matures.
+
+## License
+
+A root license was not present in the reviewed public root listing. Public repository visibility does not establish an open-source license. Consult the maintainers for reuse permissions until a license is explicitly selected and committed.
+
+---
+
+**Source of truth:** [Repository](https://github.com/DininduAkalanka/agentic-profit-intelligence-platform) · [Workspace manifest](package.json) · [Base Compose](compose.yaml) · [Tenancy overlay](compose.tenancy.yaml) · [API contract](packages/contracts/v1/openapi.json) · [Data model](services/api/prisma/schema.prisma) · [Financial domain](packages/financial-domain/src/index.ts) · [Python manifest](services/intelligence/pyproject.toml).
