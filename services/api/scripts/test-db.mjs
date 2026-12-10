@@ -20,9 +20,10 @@ try {
   const endpoint = process.env.DOCKER_CONTEXT || !process.env.DOCKER_HOST
     ? docker(['context','inspect','--format','{{.Endpoints.docker.Host}}']) : process.env.DOCKER_HOST;
   if (!endpoint.startsWith('unix:///') && !endpoint.startsWith('npipe:////./pipe/')) throw new Error('Local Docker socket required');
-  const image = docker(['build', '--quiet', '--file', fileURLToPath(new URL('../../../infrastructure/docker/database.Dockerfile', import.meta.url)), dockerDir]);
+  const image = process.env.PROFITGUARD_TEST_DB_IMAGE_ID ??
+    docker(['build', '--quiet', '--file', fileURLToPath(new URL('../../../infrastructure/docker/database.Dockerfile', import.meta.url)), dockerDir]);
   if (!/^sha256:[a-f0-9]{64}$/.test(image)) throw new Error('Expected a local PostgreSQL image ID');
-  containerId = docker(['run','--detach','--name',name,'--label','profitguard.purpose=t03-test',
+  containerId = docker(['run','--pull=never','--detach','--name',name,'--label','profitguard.purpose=t03-test',
     '--user','postgres','--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
     '--tmpfs','/var/lib/postgresql/data:rw,uid=70,gid=70,mode=0700',
     '--tmpfs','/var/run/postgresql:rw,uid=70,gid=70','--tmpfs','/tmp',
@@ -49,15 +50,33 @@ try {
   } finally { await admin.end(); }
   const ownerUrl = url('profitguard_owner', ownerPass), runtimeUrl = url('profitguard_app', runtimePass);
   const prisma = fileURLToPath(new URL('../node_modules/prisma/build/index.js', import.meta.url));
-  const env = { ...process.env, MIGRATION_DATABASE_URL: ownerUrl, CHECKPOINT_DISABLE: '1' };
+  const env = { ...process.env, MIGRATION_DATABASE_URL_FILE: '', MIGRATION_DATABASE_URL: ownerUrl, CHECKPOINT_DISABLE: '1' };
   localCli(prisma, ['generate'], api, env);
   for (let pass = 0; pass < 2; pass++) localCli(prisma, ['migrate','deploy'], api, env);
   const vitest = fileURLToPath(new URL('../../../node_modules/vitest/vitest.mjs', import.meta.url));
   localCli(vitest, ['run','--config','vitest.integration.config.ts'], root,
     { ...process.env, T03_TEST_RUN_ID: name, T03_TEST_DATABASE_URL: runtimeUrl, T03_FIXTURE_OWNER_URL: ownerUrl });
+  if (process.argv.includes('--browser')) {
+    const { runBrowser } = await import('./test-browser.mjs');
+    await runBrowser(root, runtimeUrl, name);
+  }
+} catch (error) {
+  // An embedded web framework can install an uncaught-exception handler.
+  process.exitCode = 1;
+  throw error;
 } finally {
-  if (containerId && /^[a-f0-9]{64}$/.test(containerId) &&
-      docker(['inspect','--format','{{index .Config.Labels "profitguard.purpose"}}',containerId]) === 't03-test') {
-    docker(['rm','--force','--volumes',containerId]);
+  if (containerId) {
+    try {
+      if (!/^[a-f0-9]{64}$/.test(containerId) ||
+          docker(['inspect','--format','{{index .Config.Labels "profitguard.purpose"}}',containerId]) !== 't03-test') {
+        process.exitCode = 1;
+        process.stderr.write('Unable to confirm ownership of the disposable database for cleanup.\n');
+      } else {
+        docker(['rm','--force','--volumes',containerId]);
+      }
+    } catch {
+      process.exitCode = 1;
+      process.stderr.write('Unable to remove the disposable database container ' + name + '.\n');
+    }
   }
 }

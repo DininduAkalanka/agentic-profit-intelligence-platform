@@ -1,0 +1,167 @@
+import { createHash } from 'node:crypto';
+import { draftInput, manualRecord, type Draft, type ManualRecord } from '@profitguard/contracts/manual-review';
+import { manualDraftSchema } from '@profitguard/contracts';
+import type { ManualDocument, Prisma } from '../generated/prisma/client.js';
+import { failure } from '../tenancy/access.js';
+import { evaluateDraft } from './finance.js';
+
+type Tx = Prisma.TransactionClient;
+type Operation = 'create' | 'approve' | 'reject' | 'amend';
+type Receipt = { operation: Operation; key: string; documentId?: string; input: object };
+const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+export async function requireReviewer(tx: Tx, write = false) {
+  if (write) {
+    const [actor] = await tx.$queryRaw<{ id: string | null }[]>`SELECT guard.lock_reviewer() AS id`;
+    if (!actor?.id) throw failure(403, 'reviewer_required');
+    return actor.id;
+  }
+  const [actor] = await tx.$queryRaw<{ role: string | null }[]>`SELECT guard.member_role()::text AS role`;
+  if (!actor?.role || actor.role === 'viewer') throw failure(403, 'reviewer_required');
+}
+
+async function operationLock(tx: Tx, scope: string) {
+  await tx.$queryRaw`SELECT 1::int FROM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(${scope}, 0))`;
+}
+
+async function once<T extends object>(tx: Tx, tenantId: string, receipt: Receipt,
+  parseResult: (result: unknown) => T, run: () => Promise<T>) {
+  const membershipId = (await requireReviewer(tx, true))!;
+  const { operation, key } = receipt;
+  const requestDigest = digest([receipt.documentId ?? null, receipt.input]);
+  await operationLock(tx, 'manual-receipt/' + tenantId + '/' + operation + '/' + key);
+  const existing = await tx.manualReceipt.findUnique({ where: { tenantId_operation_key: { tenantId, operation, key } } });
+  if (existing) {
+    if (existing.requestDigest !== requestDigest || existing.membershipId !== membershipId) {
+      throw failure(409, 'idempotency_conflict');
+    }
+    return { value: parseResult(existing.response), replay: true };
+  }
+  const value = await run();
+  await tx.manualReceipt.create({ data: { tenantId, operation, key, membershipId, requestDigest,
+    response: value as Prisma.InputJsonObject } });
+  return { value, replay: false };
+}
+
+function audit(tx: Tx, documentId: string, action: string, revision: number, reason?: string) {
+  return tx.$executeRaw`SELECT guard.record_manual_event(${documentId}::uuid,${action},${revision}::int,${reason ?? null}::text)`;
+}
+
+async function getDocument(tx: Tx, tenantId: string, id: string, lock = false) {
+  if (lock) await tx.$queryRaw`SELECT id FROM public.manual_documents WHERE tenant_id = ${tenantId}::uuid AND id = ${id}::uuid FOR UPDATE`;
+  const doc = await tx.manualDocument.findUnique({ where: { tenantId_id: { tenantId, id } } });
+  if (!doc) throw failure(404, 'document_unavailable');
+  return doc;
+}
+
+async function readDraft(tx: Tx, doc: ManualDocument, revision = doc.revision) {
+  const snapshot = await tx.manualDraft.findUniqueOrThrow({
+    where: { tenantId_documentId_revision: { tenantId: doc.tenantId, documentId: doc.id, revision } },
+  });
+  return { snapshot, draft: snapshot.payload === null ? null : draftInput.parse(snapshot.payload) };
+}
+
+function publicState(doc: ManualDocument) {
+  return { documentId: doc.id, revision: doc.revision, state: doc.state as ManualRecord['state'],
+    approvedRevision: doc.approvedRevision, invoiceNumber: doc.invoiceNumber };
+}
+
+async function record(tx: Tx, doc: ManualDocument): Promise<ManualRecord> {
+  const { snapshot, draft } = await readDraft(tx, doc);
+  const { reason, difference } = await evaluateDraft(tx, doc.tenantId, snapshot.id, draft);
+  return { ...publicState(doc), draft, validation: { reason, difference } };
+}
+
+function expectOpen(doc: ManualDocument, revision: number) {
+  if (doc.revision !== revision || doc.state !== 'needs_review') throw failure(409, 'revision_conflict');
+}
+
+export async function listDocuments(tx: Tx, tenantId: string, after?: string) {
+  await requireReviewer(tx);
+  const documents = await tx.manualDocument.findMany({ where: { tenantId, ...(after ? { id: { gt: after } } : {}) },
+    orderBy: { id: 'asc' }, take: 101 });
+  return { items: documents.slice(0, 100).map(publicState), nextCursor: documents.length > 100 ? documents[99]!.id : null };
+}
+
+export function createDocument(tx: Tx, tenantId: string, key: string) {
+  return once(tx, tenantId, { operation: 'create', key, input: { mode: 'manual' } }, manualDraftSchema.parse, async () => {
+    const doc = await tx.manualDocument.create({ data: { tenantId } });
+    await tx.manualDraft.create({ data: { tenantId, documentId: doc.id, revision: 1 } });
+    await audit(tx, doc.id, 'manual_created', 1);
+    return { documentId: doc.id, revision: 1 as const, state: 'needs_review' as const };
+  });
+}
+
+export async function readDocument(tx: Tx, tenantId: string, id: string) {
+  await requireReviewer(tx);
+  return record(tx, await getDocument(tx, tenantId, id));
+}
+
+async function appendDraft(tx: Tx, doc: ManualDocument, draft: Draft, event: string, reason?: string) {
+  if (doc.revision === 2147483647) throw failure(409, 'revision_limit');
+  const revision = doc.revision + 1;
+  await tx.manualDraft.create({ data: { tenantId: doc.tenantId, documentId: doc.id, revision, payload: draft } });
+  const next = await tx.manualDocument.update({ where: { id: doc.id },
+    data: { revision, state: 'needs_review', invoiceNumber: draft.invoiceNumber } });
+  await audit(tx, doc.id, event, revision, reason);
+  return record(tx, next);
+}
+
+export async function saveDocument(tx: Tx, tenantId: string, id: string, input: { expectedRevision: number; draft: Draft }) {
+  await requireReviewer(tx, true);
+  const doc = await getDocument(tx, tenantId, id, true);
+  expectOpen(doc, input.expectedRevision);
+  if (doc.approvedRevision !== null) {
+    const { draft } = await readDraft(tx, doc, doc.approvedRevision);
+    if (draft?.supplierId !== input.draft.supplierId) throw failure(422, 'approved_supplier_locked');
+  }
+  return appendDraft(tx, doc, input.draft, 'manual_edited');
+}
+
+async function approve(tx: Tx, doc: ManualDocument, reason: string) {
+  const { tenantId } = doc;
+  const { snapshot, draft } = await readDraft(tx, doc);
+  const result = await evaluateDraft(tx, tenantId, snapshot.id, draft);
+  const supplierId = draft?.supplierId;
+  if (!result.approvedLines || !supplierId || !draft?.date || !draft.currency || !draft.invoiceNumber || !draft.total) {
+    throw failure(422, result.reason ?? 'incomplete_draft');
+  }
+  const [whole, cents = ''] = draft.total.split('.');
+  const key = digest([supplierId, draft.invoiceNumber.normalize('NFC').toUpperCase(),
+    draft.currency, whole + '.' + cents.padEnd(2, '0')]);
+  await operationLock(tx, 'manual-business-key/' + tenantId + '/' + key);
+  const duplicate = await tx.manualDocument.findUnique({ where: { tenantId_approvedKey: { tenantId, approvedKey: key } }, select: { id: true } });
+  if (duplicate && duplicate.id !== doc.id) throw failure(409, 'duplicate_invoice');
+  if (doc.approvedRevision === null) await tx.invoice.create({ data: { id: doc.id, tenantId, supplierId } });
+  await tx.invoiceRevision.create({ data: { id: snapshot.id, tenantId, supplierId, invoiceId: doc.id, revision: doc.revision,
+    invoiceDate: new Date(draft.date + 'T00:00:00.000Z'), currency: draft.currency } });
+  await tx.invoiceLine.createMany({ data: result.approvedLines.map(line => ({ tenantId, supplierId, revisionId: snapshot.id, ...line })) });
+  const approved = await tx.manualDocument.update({ where: { id: doc.id },
+    data: { state: 'approved', approvedRevision: doc.revision, approvedKey: key } });
+  await audit(tx, doc.id, 'manual_approved', doc.revision, reason);
+  return { ...publicState(approved), draft, validation: { reason: null, difference: result.difference } };
+}
+
+export async function decideDocument(tx: Tx, tenantId: string, id: string, key: string, operation: 'approve' | 'reject',
+  input: { expectedRevision: number; reason: string }) {
+  return (await once(tx, tenantId, { operation, key, documentId: id, input }, manualRecord.parse, async () => {
+    const doc = await getDocument(tx, tenantId, id, true);
+    expectOpen(doc, input.expectedRevision);
+    if (operation === 'approve') return approve(tx, doc, input.reason);
+    const rejected = await tx.manualDocument.update({ where: { id }, data: { state: 'rejected' } });
+    await audit(tx, id, 'manual_rejected', doc.revision, input.reason);
+    return record(tx, rejected);
+  })).value;
+}
+
+export async function amendInvoice(tx: Tx, tenantId: string, id: string, key: string,
+  input: { expectedApprovedRevision: number; reason: string }) {
+  return (await once(tx, tenantId, { operation: 'amend', key, documentId: id, input }, manualRecord.parse, async () => {
+    const doc = await getDocument(tx, tenantId, id, true);
+    if (doc.approvedRevision === null) throw failure(404, 'invoice_unavailable');
+    if (doc.approvedRevision !== input.expectedApprovedRevision || doc.state === 'needs_review') throw failure(409, 'revision_conflict');
+    const { draft } = await readDraft(tx, doc, doc.approvedRevision);
+    if (!draft) throw failure(503, 'approval_unavailable');
+    return appendDraft(tx, doc, draft, 'manual_amended', input.reason);
+  })).value;
+}

@@ -60,6 +60,7 @@ export default function Home() {
             <details><summary>Why is the due date unknown?</summary><p>The source has no due date.</p></details>
           </section>
         </div>
+        <p className="mb-10"><a className="font-semibold underline underline-offset-4" href="/invoices">Open the manual invoice workspace</a></p>
       </main>
     </>
   );

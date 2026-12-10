@@ -8,7 +8,7 @@ The design separates probabilistic AI assistance from deterministic financial ca
 
 ![Stage](https://img.shields.io/badge/stage-development-blue) ![Node.js](https://img.shields.io/badge/Node.js-24.23.0-339933) ![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178C6) ![Python](https://img.shields.io/badge/Python-3.12-3776AB) ![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL-4169E1)
 
-> **Development status:** The current `main` branch contains the T01 synthetic review scaffold, T02 financial contracts and calculation logic, and T03 local tenant API and persistence foundation. Live AI inference, production identity, document approval and autonomous agent execution are not available in the documented local demo. Proposed functionality is explicitly identified throughout this README.
+> **Development status:** This review branch adds T04 manual invoice entry, reconciliation, approval, rejection and amendments to the T01–T03 local foundation. The demo uses synthetic sessions and data. Hosted identity, uploads and live inference remain planned.
 
 ## Contents
 
@@ -73,8 +73,8 @@ The platform focuses on purchase-cost intelligence and decision support. It is n
 | Local verified identity, organizations, members and invitations | T03 — implemented API foundation |
 | Tenant-scoped supplier listing and PostgreSQL persistence | T03 — implemented local foundation |
 | Supplier, product, unit mapping and invoice revision entities | Defined in Prisma schema; schema presence does not imply a complete CRUD API |
-| Manual document draft creation | T04 — planned in OpenAPI |
-| Real upload, OCR, extraction and approval | Planned |
+| Manual invoice entry, approval, rejection and amendments | T04 local browser and API workflow |
+| Document upload, OCR and extraction | Planned |
 | Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
 | Margin dashboards, anomaly monitoring and procurement recommendations | Product direction; requires additional implementation and data |
 
@@ -376,9 +376,9 @@ The authoritative machine-readable contract is [`packages/contracts/v1/openapi.j
 | GET | `/tenants/{tenantId}/members` | List members | Implemented |
 | PATCH | `/tenants/{tenantId}/members/{memberId}` | Change membership | Implemented |
 | GET | `/tenants/{tenantId}/suppliers` | List suppliers | Implemented |
-| POST | `/tenants/{tenantId}/documents` | Create manual review draft | Planned (T04) |
+| POST | `/tenants/{tenantId}/documents` | Create manual review draft | Implemented for synthetic local review |
 
-Authenticated operations use bearer tokens. Read operations with pagination and error responses are defined by OpenAPI. The planned document endpoint specifies an `Idempotency-Key`; it should not be advertised as callable until implemented. Health is liveness, not proof that the database or AI dependencies are ready.
+Authenticated operations use bearer tokens. Read operations with pagination and error responses are defined by OpenAPI. Draft creation and review decisions use an `Idempotency-Key`. Editing requires the expected revision. The versioned OpenAPI document lists the decision and amendment routes. Health is liveness, not proof that the database or AI dependencies are ready.
 
 ## Getting started
 
@@ -564,12 +564,18 @@ Suggested operational measurements: extraction quality by field, reconciliation 
 | T01 | Synthetic review and offline intelligence fixture | Reproducible local demo and browser/fixture checks |
 | T02 | Financial contracts and domain calculations | Deterministic reconciliation/comparison and contract compatibility |
 | T03 | Local identity, tenancy and persistence | Verified workspace operations and tenant integration checks |
-| T04 (contract planned) | Manual draft creation and review workflow | Authorized, idempotent creation with persisted provenance and tests |
+| T04 | Manual draft creation and review workflow | Reviewer authorization, exact-revision decisions, replay and amendments |
 | Proposed next | Real document intake and extraction | Secure upload, structured extraction, review and approval gates |
 | Proposed next | Agentic analysis | Durable orchestration, controlled tools, evaluation and evidence-backed findings |
 | Proposed next | Business reporting and deployment | Verified revenue/COGS inputs, reporting, operational readiness and customer validation |
 
-T01–T03 describe the repository's current foundations, not independent release acceptance or production certification. Later sequencing is a suggested engineering roadmap, not a commitment or release schedule.
+T01–T04 cover the local synthetic application. External release requires separate acceptance. Later sequencing is a suggested engineering roadmap, not a commitment or release schedule.
+
+### Verify manual invoice review
+
+Open `/invoices` on the local tenant stack and connect with a synthetic session. Select a workspace, add a supplier and product, then enter an invoice and save its revision. A reviewer can approve or reject it with a reason. An amendment keeps the previous approval effective until its replacement is approved.
+
+To verify manual review in Chromium, run `pnpm build`, then `node services/api/scripts/test-db.mjs --browser` from the repository root with the pinned Node version, local Docker, and the Playwright Chromium installation. The harness creates a temporary PostgreSQL database and a short-lived synthetic user. It serves the built web app and API on one loopback port and removes its database container on exit. For offline verification, set `PROFITGUARD_TEST_DB_IMAGE_ID` to the full SHA-256 ID of a previously built project database image. The packaged Compose ingress has a separate smoke check.
 
 ## Contributing
 

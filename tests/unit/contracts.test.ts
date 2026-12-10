@@ -49,9 +49,9 @@ it('validates the same positive and negative mock vectors as Python', () => {
   for (const payload of vectors.invalid) expect(validate(payload)).toBe(false);
 });
 
-it('defines a manual request and first revision with replay semantics for T04', () => {
+it('defines a protected manual request and first revision with replay semantics', () => {
   const post = openapi.paths['/api/v1/tenants/{tenantId}/documents'].post;
-  expect(post['x-implementation-status']).toBe('planned');
+  expect(post['x-implementation-status']).toBe('implemented');
   expect(post.security).toEqual([{ bearerAuth: [] }]);
   expect(post.parameters.some(p => p.name === 'Idempotency-Key' && p.required)).toBe(true);
   expect(Object.keys(post.responses)).toEqual(expect.arrayContaining(['201','200','409','401','403','404','422']));

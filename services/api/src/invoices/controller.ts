@@ -1,0 +1,115 @@
+import type { FastifyReply } from 'fastify';
+import type { z } from 'zod';
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { manualRequestSchema } from '@profitguard/contracts';
+import { amendment, decision, draftSave, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
+import { id } from '@profitguard/contracts/tenancy';
+import { failure, TENANCY, TenantAccess } from '../tenancy/access.js';
+import { Actor, ProblemFilter, SessionGuard } from '../tenancy/guard.js';
+import type { Identity } from '../tenancy/session.js';
+import { amendInvoice, createDocument, decideDocument, listDocuments, readDocument, requireReviewer, saveDocument } from './review.js';
+
+function parse<T>(schema: z.ZodType<T>, value: unknown) {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw failure(422, 'invalid_request');
+  return parsed.data;
+}
+
+const tenantId = (value: string) => parse(id, value).toLowerCase();
+
+@UseGuards(SessionGuard)
+@UseFilters(ProblemFilter)
+@Controller('tenants/:tenantId')
+export class ManualInvoiceController {
+  constructor(@Inject(TENANCY) private readonly access: TenantAccess) {}
+
+  @Get('documents')
+  list(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Query() query: unknown) {
+    const { after } = parse(reviewPagination, query);
+    const scope = tenantId(tenant);
+    return this.access.transact(actor, scope, tx => listDocuments(tx, scope, after));
+  }
+
+  @Post('documents')
+  async create(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Body() input: unknown,
+    @Headers('idempotency-key') key: unknown, @Res({ passthrough: true }) response: FastifyReply) {
+    parse(manualRequestSchema, input);
+    const scope = tenantId(tenant);
+    const normalizedKey = parse(id, key).toLowerCase();
+    const result = await this.access.transact(actor, scope, tx => createDocument(tx, scope, normalizedKey));
+    response.code(result.replay ? 200 : 201);
+    return result.value;
+  }
+
+  @Get('documents/:id/draft')
+  read(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Param('id') document: string) {
+    const scope = tenantId(tenant);
+    return this.access.transact(actor, scope, tx => readDocument(tx, scope, parse(id, document)));
+  }
+
+  @Put('documents/:id/draft')
+  save(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Param('id') document: string, @Body() input: unknown) {
+    const scope = tenantId(tenant);
+    return this.access.transact(actor, scope, tx => saveDocument(tx, scope, parse(id, document), parse(draftSave, input)));
+  }
+
+  @Post('documents/:id/approve')
+  @HttpCode(200)
+  approve(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Param('id') document: string, @Body() input: unknown,
+    @Headers('idempotency-key') key: unknown) {
+    return this.decide(actor, tenant, document, key, input, 'approve');
+  }
+
+  @Post('documents/:id/reject')
+  @HttpCode(200)
+  reject(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Param('id') document: string, @Body() input: unknown,
+    @Headers('idempotency-key') key: unknown) {
+    return this.decide(actor, tenant, document, key, input, 'reject');
+  }
+
+  private decide(actor: Identity, tenant: string, document: string, key: unknown, input: unknown, operation: 'approve' | 'reject') {
+    const scope = tenantId(tenant);
+    return this.access.transact(actor, scope, tx =>
+      decideDocument(tx, scope, tenantId(document), parse(id, key).toLowerCase(), operation, parse(decision, input)));
+  }
+
+  @Post('invoices/:id/amend')
+  @HttpCode(200)
+  amend(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Param('id') invoice: string, @Body() input: unknown,
+    @Headers('idempotency-key') key: unknown) {
+    const scope = tenantId(tenant);
+    return this.access.transact(actor, scope, tx =>
+      amendInvoice(tx, scope, tenantId(invoice), parse(id, key).toLowerCase(), parse(amendment, input)));
+  }
+
+  @Post('suppliers')
+  addSupplier(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Body() input: unknown) {
+    const scope = tenantId(tenant);
+    const { name } = parse(supplierCreate, input);
+    return this.access.transact(actor, scope, async tx => {
+      await requireReviewer(tx, true);
+      return tx.supplier.create({ data: { tenantId: scope, name }, select: { id: true, name: true } });
+    });
+  }
+
+  @Get('products')
+  products(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Query() query: unknown) {
+    const scope = tenantId(tenant);
+    const { after } = parse(reviewPagination, query);
+    return this.access.transact(actor, scope, async tx => {
+      const products = await tx.product.findMany({ where: { tenantId: scope, ...(after ? { id: { gt: after } } : {}) },
+        orderBy: { id: 'asc' }, take: 101, select: { id: true, name: true, baseUnit: true } });
+      return { items: products.slice(0, 100), nextCursor: products.length > 100 ? products[99]!.id : null };
+    });
+  }
+
+  @Post('products')
+  addProduct(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Body() input: unknown) {
+    const scope = tenantId(tenant);
+    const data = parse(productCreate, input);
+    return this.access.transact(actor, scope, async tx => {
+      await requireReviewer(tx, true);
+      return tx.product.create({ data: { tenantId: scope, ...data }, select: { id: true, name: true, baseUnit: true } });
+    });
+  }
+}

@@ -20,9 +20,10 @@ it('serves only process liveness via Fastify', async () => {
   expect(healthSchema.parse(response.json())).toEqual({ status: 'ok' });
 });
 
-it('exposes no tenant or document endpoint in the scaffold', async () => {
+it('requires a session for manual entry and rejects global document access', async () => {
   const response = await app.inject({ method: 'GET', url: '/api/v1/documents' });
   expect(response.statusCode).toBe(404);
   const manual = await app.inject({ method: 'POST', url: '/api/v1/tenants/00000000-0000-4000-8000-000000000001/documents', payload: { mode: 'manual' } });
-  expect(manual.statusCode).toBe(404);
+  expect(manual.statusCode).toBe(401);
+  expect(manual.json().code).toBe('session_required');
 });

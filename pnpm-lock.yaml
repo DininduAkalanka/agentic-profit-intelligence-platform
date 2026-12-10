@@ -275,6 +275,9 @@ importers:
       '@profitguard/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@profitguard/financial-domain':
+        specifier: workspace:*
+        version: link:../../packages/financial-domain
       fastify:
         specifier: 5.12.8
         version: 5.12.8

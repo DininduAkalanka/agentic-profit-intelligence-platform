@@ -13,7 +13,8 @@ COPY packages/financial-domain/package.json packages/financial-domain/package.js
 
 FROM manifests AS build
 RUN pnpm install --frozen-lockfile --prod=false
-COPY packages/contracts/src/tenancy.ts ./packages/contracts/src/tenancy.ts
+COPY packages/contracts/src ./packages/contracts/src
+COPY packages/financial-domain/src ./packages/financial-domain/src
 COPY tsconfig.base.json ./
 COPY apps/web/tsconfig.json apps/web/next.config.mjs apps/web/postcss.config.mjs apps/web/proxy.ts ./apps/web/
 COPY apps/web/app ./apps/web/app
@@ -52,7 +53,9 @@ FROM runtime AS api
 HEALTHCHECK --interval=30s --timeout=4s --start-period=5s CMD ["/usr/local/bin/node", "-e", "fetch('http://127.0.0.1:3001/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
 COPY --from=api-dependencies /app/node_modules ./node_modules
 COPY --from=api-dependencies /app/packages/contracts ./packages/contracts
-COPY --from=build /app/packages/contracts/src/tenancy.ts ./packages/contracts/src/tenancy.ts
+COPY --from=build /app/packages/contracts/src ./packages/contracts/src
+COPY --from=api-dependencies /app/packages/financial-domain ./packages/financial-domain
+COPY --from=build /app/packages/financial-domain/src ./packages/financial-domain/src
 COPY --from=api-dependencies /app/services/api/node_modules ./services/api/node_modules
 COPY --from=build /app/services/api/package.json ./services/api/package.json
 COPY --from=build /app/services/api/dist ./services/api/dist
