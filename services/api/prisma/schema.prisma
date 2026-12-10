@@ -27,6 +27,8 @@ model Organization {
   suppliers   Supplier[]
   products    Product[]
 
+  manualDocuments ManualDocument[]
+
   @@map("organizations")
 }
 
@@ -56,6 +58,7 @@ model Membership {
   active           Boolean       @default(true)
   organization     Organization  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   approvedMappings UnitMapping[]
+  manualReceipts ManualReceipt[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, issuer, subject])
@@ -147,6 +150,8 @@ model InvoiceRevision {
   @@unique([tenantId, id])
   @@unique([tenantId, supplierId, id])
   @@unique([tenantId, invoiceId, revision])
+  effectiveDocument ManualDocument?
+
   @@map("invoice_revisions")
 }
 
@@ -165,4 +170,48 @@ model InvoiceLine {
 
   @@unique([tenantId, id])
   @@map("invoice_lines")
+}
+
+model ManualDocument {
+  id               String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String     @map("tenant_id") @db.Uuid
+  revision         Int        @default(1)
+  state            String     @default("needs_review")
+  invoiceNumber    String?    @map("invoice_number") @db.VarChar(80)
+  approvedRevision Int?       @map("approved_revision")
+  approvedKey      String?    @map("approved_key") @db.Char(64)
+  organization     Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  drafts           ManualDraft[]
+  approval         InvoiceRevision? @relation(fields: [tenantId, id, approvedRevision], references: [tenantId, invoiceId, revision], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, approvedRevision])
+  @@unique([tenantId, approvedKey])
+  @@map("manual_documents")
+}
+
+model ManualDraft {
+  id         String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String         @map("tenant_id") @db.Uuid
+  documentId String         @map("document_id") @db.Uuid
+  revision   Int
+  payload    Json?
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  document   ManualDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, documentId, revision])
+  @@map("manual_drafts")
+}
+
+model ManualReceipt {
+  tenantId      String       @map("tenant_id") @db.Uuid
+  operation     String
+  key           String       @db.Uuid
+  membershipId  String       @map("membership_id") @db.Uuid
+  requestDigest String       @map("request_digest") @db.Char(64)
+  response      Json
+  membership    Membership   @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict)
+
+  @@id([tenantId, operation, key])
+  @@map("manual_receipts")
 }

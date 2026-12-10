@@ -1,0 +1,446 @@
+'use client';
+
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { DraftEditor } from './draft-editor';
+import {
+  ApiFailure, api, baseUnits, documentPath, message, nextPage, states, tenantPath,
+  type BaseUnit, type Currency, type Draft, type Invoice, type Page, type Product, type Summary, type Supplier, type Workspace,
+} from './api';
+
+type Catalog = { suppliers: Page<Supplier>; products: Page<Product> };
+type ReviewAction = 'approve' | 'reject' | 'amend';
+const actionLabels: Record<ReviewAction, string> = {
+  approve: 'Approve invoice', reject: 'Reject draft', amend: 'Start amendment',
+};
+const emptyPage = { items: [], nextCursor: null };
+
+function appendPage<T extends { id: string } | { documentId: string }>(previous: Page<T>, next: Page<T>): Page<T> {
+  const identify = (item: T) => 'id' in item ? item.id : item.documentId;
+  const ids = new Set(previous.items.map(identify));
+  return { items: [...previous.items, ...next.items.filter(item => !ids.has(identify(item)))], nextCursor: next.nextCursor };
+}
+
+function CatalogForm({ product, disabled, submit }: {
+  product?: boolean; disabled: boolean; submit: (name: string, baseUnit?: BaseUnit) => Promise<boolean>;
+}) {
+  const [name, setName] = useState('');
+  const [unit, setUnit] = useState<BaseUnit | ''>('');
+  const kind = product ? 'product' : 'supplier';
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!name.trim() || (product && !unit)) return;
+    if (await submit(name.trim(), unit || undefined)) {
+      setName('');
+      setUnit('');
+    }
+  }
+
+  return (
+    <form className="invoice-catalog-form" onSubmit={onSubmit}>
+      <label className="invoice-field"><span>{product ? 'Product name' : 'Supplier name'}</span>
+        <input value={name} onChange={event => setName(event.target.value)} maxLength={120} required disabled={disabled} />
+      </label>
+      {product && <label className="invoice-field"><span>Product base unit</span>
+        <select value={unit} onChange={event => setUnit(event.target.value as BaseUnit | '')} required disabled={disabled}>
+          <option value="">Choose a unit</option>
+          {baseUnits.map(value => <option key={value}>{value}</option>)}
+        </select>
+      </label>}
+      <button type="submit" className="invoice-button" disabled={disabled}>Add {kind}</button>
+    </form>
+  );
+}
+
+function WorkspaceForm({ disabled, submit }: { disabled: boolean; submit: (name: string, currency: Currency) => Promise<boolean> }) {
+  const [name, setName] = useState('');
+  const [currency, setCurrency] = useState<Currency | ''>('');
+  return (
+    <form className="invoice-catalog-form" onSubmit={event => {
+      event.preventDefault();
+      if (name.trim() && currency) void submit(name.trim(), currency);
+    }}>
+      <label className="invoice-field"><span>Workspace name</span>
+        <input value={name} onChange={event => setName(event.target.value)} required maxLength={120} disabled={disabled} />
+      </label>
+      <label className="invoice-field"><span>Default currency</span>
+        <select value={currency} onChange={event => setCurrency(event.target.value as Currency | '')} required disabled={disabled}>
+          <option value="">Choose a currency</option><option>USD</option><option>LKR</option>
+        </select>
+      </label>
+      <button type="submit" className="invoice-button invoice-primary" disabled={disabled}>Create workspace</button>
+    </form>
+  );
+}
+
+export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initialDocumentId?: string | undefined; initialTenantId?: string | undefined }) {
+  const token = useRef('');
+  const loginToken = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const reasonInput = useRef<HTMLTextAreaElement>(null);
+  const running = useRef(false);
+  const createKey = useRef<{ tenantId: string; key: string } | null>(null);
+  const reviewKey = useRef<{ request: string; key: string } | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [workspaces, setWorkspaces] = useState<Page<Workspace>>(emptyPage);
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [catalog, setCatalog] = useState<Catalog>({ suppliers: emptyPage, products: emptyPage });
+  const [documents, setDocuments] = useState<Page<Summary>>(emptyPage);
+  const [invoice, setInvoice] = useState<Invoice | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [stale, setStale] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [editEpoch, setEditEpoch] = useState(0);
+  const [action, setAction] = useState<ReviewAction | null>(null);
+  const [reason, setReason] = useState('');
+  const [reviewError, setReviewError] = useState('');
+  const canReview = workspace !== null && workspace.role !== 'viewer';
+
+  async function run(work: () => Promise<void>, handleError?: (error: unknown) => void) {
+    if (running.current) return false;
+    running.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await work();
+      return true;
+    } catch (caught) {
+      if (handleError) handleError(caught);
+      else setError(message(caught));
+      return false;
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+
+  function saveRecord(record: Invoice) {
+    setInvoice(record);
+    setDirty(false);
+    setStale(false);
+    setEditEpoch(value => value + 1);
+    const summary = {
+      documentId: record.documentId, revision: record.revision, state: record.state,
+      approvedRevision: record.approvedRevision, invoiceNumber: record.draft?.invoiceNumber ?? null,
+    };
+    setDocuments(previous => ({
+      ...previous,
+      items: previous.items.some(item => item.documentId === record.documentId)
+        ? previous.items.map(item => item.documentId === record.documentId ? summary : item)
+        : [summary, ...previous.items],
+    }));
+  }
+
+  async function chooseWorkspace(selected: Workspace, documentId?: string) {
+    const path = tenantPath(selected.id);
+    const [suppliers, products, page] = selected.role === 'viewer'
+      ? [emptyPage, emptyPage, emptyPage]
+      : await Promise.all([
+        api<Page<Supplier>>(token.current, path + '/suppliers'),
+        api<Page<Product>>(token.current, path + '/products'),
+        api<Page<Summary>>(token.current, path + '/documents'),
+      ]);
+    setWorkspace(selected);
+    setCatalog({ suppliers, products });
+    setDocuments(page);
+    setInvoice(null);
+    setDirty(false);
+    setStale(false);
+    if (documentId && selected.role !== 'viewer') saveRecord(await api<Invoice>(token.current, documentPath(selected.id, documentId) + '/draft'));
+  }
+
+  async function connect(event: FormEvent) {
+    event.preventDefault();
+    const credential = loginToken.current?.value.trim();
+    if (!credential) return;
+    const success = await run(async () => {
+      const page = await api<Page<Workspace>>(credential, '/tenants');
+      token.current = credential;
+      if (loginToken.current) loginToken.current.value = '';
+      setConnected(true);
+      setWorkspaces(page);
+      const selected = page.items.find(item => item.id === initialTenantId) ?? (initialTenantId ? null : page.items[0]);
+      if (selected) await chooseWorkspace(selected, initialDocumentId);
+    });
+    if (!success && token.current === '' && loginToken.current) loginToken.current.value = '';
+  }
+
+  function disconnect() {
+    token.current = '';
+    createKey.current = null;
+    reviewKey.current = null;
+    setConnected(false);
+    setWorkspaces(emptyPage);
+    setWorkspace(null);
+    setCatalog({ suppliers: emptyPage, products: emptyPage });
+    setDocuments(emptyPage);
+    setInvoice(null);
+    setError('');
+    setNotice('');
+    setStale(false);
+    setDirty(false);
+  }
+
+  function createWorkspace(name: string, currency: Currency) {
+    return run(async () => {
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const result = await api<{ id: string }>(token.current, '/tenants', { method: 'POST', body: { name, timezone, currency } });
+      const created: Workspace = { ...result, name, role: 'owner' };
+      setWorkspaces(previous => ({ ...previous, items: [created, ...previous.items] }));
+      await chooseWorkspace(created);
+      setNotice('Workspace created.');
+    });
+  }
+
+  function createCatalog(name: string, baseUnit?: BaseUnit) {
+    if (!workspace) return Promise.resolve(false);
+    const path = tenantPath(workspace.id);
+    return run(async () => {
+      if (baseUnit) {
+        const product = await api<Product>(token.current, path + '/products', { method: 'POST', body: { name, baseUnit } });
+        setCatalog(previous => ({ ...previous, products: appendPage({ items: [product], nextCursor: null }, previous.products) }));
+        setNotice('Product added.');
+      } else {
+        const supplier = await api<Supplier>(token.current, path + '/suppliers', { method: 'POST', body: { name } });
+        setCatalog(previous => ({ ...previous, suppliers: appendPage({ items: [supplier], nextCursor: null }, previous.suppliers) }));
+        setNotice('Supplier added.');
+      }
+    });
+  }
+
+  function createDraft() {
+    if (!workspace) return;
+    void run(async () => {
+      if (createKey.current?.tenantId !== workspace.id) createKey.current = { tenantId: workspace.id, key: crypto.randomUUID() };
+      const created = await api<{ documentId: string }>(token.current, tenantPath(workspace.id) + '/documents', {
+        method: 'POST', body: { mode: 'manual' }, key: createKey.current.key,
+      });
+      const record = await api<Invoice>(token.current, documentPath(workspace.id, created.documentId) + '/draft');
+      createKey.current = null;
+      saveRecord(record);
+      setNotice('Manual draft created.');
+    });
+  }
+
+  function openRecord(documentId: string) {
+    if (!workspace) return;
+    void run(async () => {
+      saveRecord(await api<Invoice>(token.current, documentPath(workspace.id, documentId) + '/draft'));
+    });
+  }
+
+  function updateDraft(draft: Draft) {
+    if (!workspace || !invoice) return;
+    void run(async () => {
+      saveRecord(await api<Invoice>(token.current, documentPath(workspace.id, invoice.documentId) + '/draft', {
+        method: 'PUT', body: { expectedRevision: invoice.revision, draft },
+      }));
+      setNotice('Draft saved.');
+    }, caught => {
+      if (caught instanceof ApiFailure && caught.code === 'revision_conflict') setStale(true);
+      setError(message(caught));
+    });
+  }
+
+  function beginReview(next: ReviewAction) {
+    setAction(next);
+    setReason('');
+    setReviewError('');
+    dialog.current?.showModal();
+    reasonInput.current?.focus();
+  }
+
+  function closeReview() {
+    dialog.current?.close();
+    setAction(null);
+    setReviewError('');
+  }
+
+  async function confirmReview(event: FormEvent) {
+    event.preventDefault();
+    if (!workspace || !invoice || !action || !reason.trim()) return;
+    const isAmend = action === 'amend';
+    const path = isAmend
+      ? tenantPath(workspace.id) + '/invoices/' + encodeURIComponent(invoice.documentId) + '/amend'
+      : documentPath(workspace.id, invoice.documentId) + '/' + action;
+    const body = isAmend
+      ? { expectedApprovedRevision: invoice.approvedRevision, reason: reason.trim() }
+      : { expectedRevision: invoice.revision, reason: reason.trim() };
+    const request = path + JSON.stringify(body);
+    setReviewError('');
+    const success = await run(async () => {
+      if (reviewKey.current?.request !== request) reviewKey.current = { request, key: crypto.randomUUID() };
+      const saved = await api<Invoice>(token.current, path, { method: 'POST', body, key: reviewKey.current.key });
+      reviewKey.current = null;
+      saveRecord(saved);
+      setNotice(action === 'approve' ? 'Invoice approved.' : action === 'reject' ? 'Draft rejected.' : 'Amendment draft created.');
+    }, caught => {
+      if (caught instanceof ApiFailure && caught.code === 'revision_conflict') {
+        setStale(true);
+        closeReview();
+        setError(message(caught));
+      } else {
+        setReviewError(message(caught));
+      }
+    });
+    if (success) closeReview();
+  }
+
+  const editable = canReview && invoice?.state === 'needs_review';
+  const prepareApproval = editable && invoice.draft?.total != null && invoice.validation.reason === null && !dirty && !stale;
+  const inhibited = busy || dirty;
+
+  return (
+    <div className="invoice-interface">
+      {activityStatus(busy, notice)}
+      {error && <p role="alert" className="invoice-alert">{error}</p>}
+      {!connected ? (
+        <form className="invoice-card invoice-connect" onSubmit={connect}>
+          <h2>Connect to your local workspace</h2>
+          <p className="invoice-muted">Use the short-lived synthetic session generated by <code>pnpm db:local:init</code>.</p>
+          <label className="invoice-field"><span>Synthetic session token</span>
+            <input ref={loginToken} type="password" autoComplete="off" spellCheck={false} required maxLength={8192} disabled={busy} />
+          </label>
+          <button type="submit" className="invoice-button invoice-primary" disabled={busy}>Connect</button>
+        </form>
+      ) : (
+        <>
+          <section className="invoice-card invoice-workspace" aria-label="Workspace session">
+            {workspaces.items.length ? (
+              <label className="invoice-field"><span>Workspace</span>
+                <select value={workspace?.id ?? ''} onChange={event => {
+                  const selected = workspaces.items.find(item => item.id === event.target.value);
+                  if (selected) void run(() => chooseWorkspace(selected, initialDocumentId && !invoice ? initialDocumentId : undefined));
+                }} disabled={inhibited}>
+                  <option value="" disabled>Choose a workspace</option>
+                  {workspaces.items.map(item => <option value={item.id} key={item.id}>{item.name} ({item.role})</option>)}
+                </select>
+              </label>
+            ) : <p>No workspaces are available for this session.</p>}
+            {workspaces.nextCursor && <button type="button" className="invoice-button" disabled={busy}
+              onClick={() => void run(async () => {
+                const page = await api<Page<Workspace>>(token.current, nextPage('/tenants', workspaces.nextCursor));
+                setWorkspaces(previous => appendPage(previous, page));
+              })}>More workspaces</button>}
+            <button type="button" className="invoice-button" onClick={disconnect} disabled={inhibited}>Disconnect</button>
+            {!workspaces.items.length && <WorkspaceForm disabled={busy} submit={createWorkspace} />}
+          </section>
+          {workspace?.role === 'viewer' && <section className="invoice-card">
+            <h2>Invoice review access</h2>
+            <p className="invoice-muted">Reviewing manual drafts requires reviewer access in this workspace.</p>
+          </section>}
+          {canReview && workspace && (
+            <div className="invoice-layout">
+              <aside className="invoice-panel" aria-label="Invoice workspace tools">
+                <section className="invoice-card invoice-queue" aria-labelledby="queue-heading">
+                  <div className="invoice-section-head">
+                    <h2 id="queue-heading">Invoices</h2>
+                    {canReview && <button className="invoice-button invoice-primary" type="button" onClick={createDraft} disabled={inhibited}>New draft</button>}
+                  </div>
+                  {documents.items.length === 0 && <p className="invoice-muted">No invoices in this workspace.</p>}
+                  <ul>
+                    {documents.items.map(item => (
+                      <li key={item.documentId}>
+                        <button type="button" className="invoice-queue-item" disabled={inhibited}
+                          aria-current={invoice?.documentId === item.documentId || undefined} onClick={() => openRecord(item.documentId)}>
+                          <span>{item.invoiceNumber ?? 'Manual draft'}</span>
+                          <small>{states[item.state]} · Revision {item.revision}</small>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  {documents.nextCursor && <button type="button" className="invoice-button" disabled={busy}
+                    onClick={() => void run(async () => {
+                      const path = nextPage(tenantPath(workspace.id) + '/documents', documents.nextCursor);
+                      const page = await api<Page<Summary>>(token.current, path);
+                      setDocuments(previous => appendPage(previous, page));
+                    })}>More invoices</button>}
+                </section>
+                {(canReview || catalog.suppliers.nextCursor || catalog.products.nextCursor) && (
+                  <details className="invoice-card invoice-catalog" key={workspace.id}>
+                    <summary>Suppliers and products</summary>
+                    {canReview && <>
+                      <CatalogForm disabled={busy} submit={createCatalog} />
+                      <CatalogForm product disabled={busy} submit={createCatalog} />
+                    </>}
+                    {(['suppliers', 'products'] as const).map(kind => catalog[kind].nextCursor && (
+                      <button className="invoice-button" key={kind} type="button" disabled={busy} onClick={() => void run(async () => {
+                        const path = nextPage(tenantPath(workspace.id) + '/' + kind, catalog[kind].nextCursor);
+                        if (kind === 'suppliers') {
+                          const page = await api<Page<Supplier>>(token.current, path);
+                          setCatalog(previous => ({ ...previous, suppliers: appendPage(previous.suppliers, page) }));
+                        } else {
+                          const page = await api<Page<Product>>(token.current, path);
+                          setCatalog(previous => ({ ...previous, products: appendPage(previous.products, page) }));
+                        }
+                      })}>Load more {kind}</button>
+                    ))}
+                  </details>
+                )}
+              </aside>
+              <div className="invoice-panel">
+                {!invoice ? <section className="invoice-card invoice-empty">
+                  <h2>{canReview ? 'Open a draft to begin' : 'Open an invoice to review'}</h2>
+                  <p className="invoice-muted">{canReview
+                    ? 'Select an invoice or create a new draft. You can add suppliers and products from the workspace panel.'
+                    : 'Choose an invoice from the list to view its saved details.'}</p>
+                </section> : (
+                  <>
+                    {stale && <div className="invoice-card invoice-conflict">
+                      <p>Reloading replaces unsaved changes with the latest saved revision.</p>
+                      <button type="button" className="invoice-button" disabled={busy} onClick={() => openRecord(invoice.documentId)}>Reload latest revision</button>
+                    </div>}
+                    <DraftEditor invoice={invoice} key={`${invoice.documentId}:${editEpoch}`} suppliers={catalog.suppliers.items}
+                      products={catalog.products.items} editable={editable} busy={busy || stale} dirty={dirty}
+                      onDirty={() => setDirty(true)} onSave={updateDraft}
+                      onDiscard={() => { setDirty(false); setEditEpoch(value => value + 1); }} />
+                    {canReview && <section className="invoice-card" aria-label="Review decision">
+                      <div className="invoice-actions">
+                        {editable && <>
+                          <button className="invoice-button invoice-primary" type="button" disabled={busy || !prepareApproval}
+                            onClick={() => beginReview('approve')}>Approve invoice</button>
+                          <button className="invoice-button" type="button" disabled={inhibited || stale}
+                            onClick={() => beginReview('reject')}>Reject draft</button>
+                        </>}
+                        {!editable && invoice.approvedRevision != null &&
+                          <button className="invoice-button" type="button" disabled={busy || stale}
+                            onClick={() => beginReview('amend')}>Start amendment</button>}
+                      </div>
+                    </section>}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      <dialog ref={dialog} className="invoice-dialog" aria-labelledby="confirm-heading" onCancel={event => {
+        if (busy) event.preventDefault();
+        else closeReview();
+      }}>
+        <form onSubmit={confirmReview}>
+          <h2 id="confirm-heading">{action ? actionLabels[action] : 'Review decision'}</h2>
+          {invoice && (action === 'amend'
+            ? <p>The active approval, revision {invoice.approvedRevision}, stays in effect until the new draft is approved.</p>
+            : <p>Revision {invoice.revision}{invoice.draft?.total && invoice.draft.currency ? ` · ${invoice.draft.currency} ${invoice.draft.total}` : ''}</p>)}
+          {reviewError && <p role="alert" className="invoice-alert">{reviewError}</p>}
+          <label className="invoice-field"><span>Reason</span>
+            <textarea ref={reasonInput} required maxLength={500} rows={3} disabled={busy} value={reason}
+              onChange={event => setReason(event.target.value)} />
+          </label>
+          <div className="invoice-actions">
+            <button type="submit" className="invoice-button invoice-primary" disabled={busy || !reason.trim()}>Confirm {action === 'amend' ? 'amendment' : action === 'reject' ? 'rejection' : 'approval'}</button>
+            <button type="button" className="invoice-button" disabled={busy} onClick={closeReview}>Cancel</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  );
+}
+
+function activityStatus(busy: boolean, notice: ReactNode) {
+  return <p role="status" className={busy || notice ? 'invoice-notice' : 'sr-only'}>{busy ? 'Working…' : notice}</p>;
+}

@@ -1,0 +1,258 @@
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import type { LightMyRequestResponse } from 'fastify';
+import { SignJWT } from 'jose';
+import pg from 'pg';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+
+const issuer = 'https://manual-review.example.test';
+const audience = 'authenticated';
+const keys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+function databaseUrl(variable: string, role: string) {
+  const url = new URL(process.env[variable] ?? '');
+  if (url.hostname !== '127.0.0.1' || url.username !== role || url.pathname !== '/profitguard') {
+    throw new Error('Disposable harness required');
+  }
+  return url.href;
+}
+
+const fixture = new pg.Pool({ connectionString: databaseUrl('T03_FIXTURE_OWNER_URL', 'profitguard_owner') });
+let app: Awaited<ReturnType<typeof createApp>>;
+let owner: string, reviewer: string, viewer: string, foreignOwner: string, tenant: string, foreignTenant: string;
+const reviewerSubject = randomUUID();
+
+async function bearer(email: string, subject = randomUUID()) {
+  return 'Bearer ' + await new SignJWT({ email, email_verified: true, role: 'owner' })
+    .setSubject(subject).setIssuer(issuer).setAudience(audience).setExpirationTime('10m')
+    .setProtectedHeader({ alg: 'ES256', kid: 'manual-review' }).sign(keys.privateKey);
+}
+
+function request(method: 'GET' | 'POST' | 'PUT' | 'PATCH', path: string, auth?: string, body?: object, key?: string) {
+  return app.inject({
+    method, url: '/api/v1' + path,
+    headers: { ...(auth ? { authorization: auth } : {}), ...(key ? { 'idempotency-key': key } : {}) },
+    ...(body ? { payload: body } : {}),
+  });
+}
+
+function status(response: LightMyRequestResponse, expected: number) {
+  expect(response.statusCode).toBe(expected);
+  return response;
+}
+
+function route(path: string, workspace = tenant) {
+  return '/tenants/' + workspace + path;
+}
+
+async function workspace(auth: string, name: string) {
+  return status(await request('POST', '/tenants', auth, { name, timezone: 'Asia/Colombo', currency: 'USD' }), 201)
+    .json<{ id: string }>().id;
+}
+
+async function membership(auth: string, email: string, role: 'reviewer' | 'viewer') {
+  const { token } = status(await request('POST', route('/invitations'), owner, { email, role }), 201).json<{ token: string }>();
+  return status(await request('POST', '/invitations/accept', auth, { token }), 200)
+    .json<{ membershipId: string }>().membershipId;
+}
+
+async function startDraft(auth = reviewer) {
+  return status(await request('POST', route('/documents'), auth, { mode: 'manual' }, randomUUID()), 201)
+    .json<{ documentId: string }>().documentId;
+}
+
+async function purchase(number: string, auth = reviewer, workspaceId = tenant) {
+  const supplier = status(await request('POST', route('/suppliers', workspaceId), auth, { name: 'Synthetic supplier ' + number }), 201)
+    .json<{ id: string }>();
+  const product = status(await request('POST', route('/products', workspaceId), auth, { name: 'Synthetic rice ' + number, baseUnit: 'g' }), 201)
+    .json<{ id: string }>();
+  return {
+    supplierId: supplier.id, invoiceNumber: number, date: '2026-11-01', currency: 'USD',
+    freightBasis: 'excluded', headerDiscount: '1.00', fees: '0.00', total: '24.00',
+    lines: [{ productId: product.id, quantity: '2', unit: 'kg', subtotal: '24.00', lineDiscount: '1.00',
+      discountEligible: true, tax: '2.00', taxTreatment: 'recoverable' }],
+  };
+}
+
+function documentPath(documentId: string) {
+  return route('/documents/' + documentId);
+}
+
+beforeAll(async () => {
+  const marker = process.env.T03_TEST_RUN_ID;
+  const { rows } = await fixture.query("SELECT shobj_description(oid,'pg_database') AS marker FROM pg_database WHERE datname=current_database()");
+  if (!marker?.startsWith('profitguard-test-') || rows[0]?.marker !== marker) throw new Error('Fresh harness database required');
+  app = await createApp({
+    databaseUrl: databaseUrl('T03_TEST_DATABASE_URL', 'profitguard_app'), issuer, audience, poolSize: 4,
+    jwks: { keys: [{ ...keys.publicKey.export({ format: 'jwk' }), kid: 'manual-review', alg: 'ES256' }] },
+  });
+  await app.init();
+  const reviewerEmail = 'invoice-reviewer@example.test', viewerEmail = 'invoice-viewer@example.test';
+  owner = await bearer('invoice-owner@example.test');
+  reviewer = await bearer(reviewerEmail, reviewerSubject);
+  viewer = await bearer(viewerEmail);
+  foreignOwner = await bearer('foreign-invoice-owner@example.test');
+  tenant = await workspace(owner, 'Manual invoice workspace');
+  foreignTenant = await workspace(foreignOwner, 'Independent invoice workspace');
+  await membership(reviewer, reviewerEmail, 'reviewer');
+  await membership(viewer, viewerEmail, 'viewer');
+});
+
+afterAll(async () => {
+  await app?.close();
+  await fixture.end();
+});
+
+it('authenticates manual intake and creates only one initial draft for concurrent replay', async () => {
+  const path = route('/documents');
+  const key = randomUUID();
+  const body = { mode: 'manual' };
+  status(await request('POST', path, undefined, body, key), 401);
+  status(await request('POST', path, viewer, body, key), 403);
+  status(await request('POST', path, foreignOwner, body, key), 404);
+  status(await request('POST', path, reviewer, { ...body, tenantId: foreignTenant }, key), 422);
+  status(await request('POST', path, reviewer, body), 422);
+  const responses = await Promise.all([request('POST', path, reviewer, body, key), request('POST', path, reviewer, body, key)]);
+  expect(responses.map(response => response.statusCode).sort()).toEqual([200, 201]);
+  const first = responses[0].json<{ documentId: string }>();
+  expect(first).toEqual({ documentId: expect.any(String), revision: 1, state: 'needs_review' });
+  expect(responses[1].json()).toEqual(first);
+  const listing = status(await request('GET', path, reviewer), 200);
+  expect(listing.headers['cache-control']).toContain('no-store');
+  expect(listing.json<{ items: { documentId: string }[] }>().items.filter(item => item.documentId === first.documentId)).toHaveLength(1);
+  const draft = documentPath(first.documentId) + '/draft';
+  status(await request('GET', draft, viewer), 403);
+  status(await request('GET', draft, foreignOwner), 404);
+  status(await request('GET', route('/documents/' + first.documentId + '/draft', foreignTenant), foreignOwner), 404);
+  expect(status(await request('GET', draft, reviewer), 200).json()).toMatchObject({ revision: 1, state: 'needs_review', approvedRevision: null });
+});
+
+it('blocks unreconciled totals, persists exact normalized values and atomically replaces an approval', async () => {
+  const documentId = await startDraft();
+  const path = documentPath(documentId);
+  const draft = await purchase('PUR-AMEND');
+  const first = status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 1, draft: { ...draft, total: '23.98' } }), 200);
+  expect(first.json()).toMatchObject({ revision: 2, validation: { reason: 'total_mismatch', difference: '0.02' } });
+  const unreconciled = status(await request('POST', path + '/approve', reviewer, { expectedRevision: 2, reason: 'Reviewed totals' }, randomUUID()), 422);
+  expect(unreconciled.json()).toMatchObject({ code: 'total_mismatch' });
+  const { rows: none } = await fixture.query('SELECT invoice_id FROM invoice_revisions WHERE tenant_id=$1 AND supplier_id=$2', [tenant, draft.supplierId]);
+  expect(none).toHaveLength(0);
+  status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 1, draft }), 409);
+  const edited = status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 2, draft: { ...draft, total: '23.99' } }), 200);
+  expect(edited.json()).toMatchObject({ revision: 3, validation: { reason: null, difference: '0.01' } });
+  const decision = { expectedRevision: 3, reason: 'Disclosed one cent reconciliation difference' };
+  const key = randomUUID();
+  status(await request('POST', path + '/approve', viewer, decision, key), 403);
+  const approved = status(await request('POST', path + '/approve', reviewer, decision, key), 200).json();
+  expect(approved).toMatchObject({ documentId, revision: 3, approvedRevision: 3, state: 'approved' });
+  expect(status(await request('POST', path + '/approve', reviewer, decision, key), 200).json()).toEqual(approved);
+  status(await request('POST', path + '/approve', reviewer, { ...decision, reason: 'Changed request' }, key), 409);
+  const { rows: original } = await fixture.query(`
+    SELECT r.invoice_id, r.revision, l.net_cost::text, l.base_quantity::text
+    FROM invoice_revisions r JOIN invoice_lines l ON l.tenant_id=r.tenant_id AND l.revision_id=r.id
+    WHERE r.tenant_id=$1 AND r.supplier_id=$2 ORDER BY r.revision`, [tenant, draft.supplierId]);
+  expect(original).toEqual([{ invoice_id: documentId, revision: 3, net_cost: '22.00', base_quantity: '2000.000000' }]);
+  const amend = route('/invoices/' + documentId + '/amend');
+  status(await request('POST', amend, reviewer, { expectedApprovedRevision: 2, reason: 'Stale amendment' }, randomUUID()), 409);
+  const amended = status(await request('POST', amend, reviewer, { expectedApprovedRevision: 3, reason: 'Correct invoice reference' }, randomUUID()), 200);
+  expect(amended.json()).toMatchObject({ documentId, revision: 4, approvedRevision: 3, state: 'needs_review' });
+  const replacement = { ...draft, invoiceNumber: 'PUR-AMENDED' };
+  status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 4, draft: replacement }), 200);
+  const replaced = status(await request('POST', path + '/approve', reviewer, { expectedRevision: 5, reason: 'Verified correction' }, randomUUID()), 200);
+  expect(replaced.json()).toMatchObject({ documentId, revision: 5, approvedRevision: 5, state: 'approved' });
+  const { rows: history } = await fixture.query('SELECT revision FROM invoice_revisions WHERE tenant_id=$1 AND invoice_id=$2 ORDER BY revision',
+    [tenant, documentId]);
+  expect(history).toEqual([{ revision: 3 }, { revision: 5 }]);
+  const { rows: events } = await fixture.query(`
+    SELECT actor_subject, details FROM audit_events WHERE tenant_id=$1 AND target_id=$2 AND action='manual_approved'
+    ORDER BY (details->>'revision')::integer`, [tenant, documentId]);
+  expect(events).toEqual([
+    { actor_subject: reviewerSubject, details: { revision: 3, reason: decision.reason } },
+    { actor_subject: reviewerSubject, details: { revision: 5, reason: 'Verified correction' } },
+  ]);
+});
+
+it('isolates tenant catalog references and never posts a rejected draft', async () => {
+  const documentId = await startDraft();
+  const path = documentPath(documentId);
+  const draft = await purchase('PUR-REJECT');
+  const foreignDraft = await purchase('PUR-FOREIGN', foreignOwner, foreignTenant);
+  status(await request('POST', path + '/reject', viewer, { expectedRevision: 1, reason: 'Unauthorized' }, randomUUID()), 403);
+  const foreignProductDraft = { ...draft, lines: [{ ...draft.lines[0]!, productId: foreignDraft.lines[0]!.productId }] };
+  const foreign = status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 1, draft: foreignProductDraft }), 200);
+  expect(foreign.json()).toMatchObject({ revision: 2, validation: { reason: 'product_unavailable' } });
+  const denied = status(await request('POST', path + '/approve', reviewer,
+    { expectedRevision: 2, reason: 'Checked catalog' }, randomUUID()), 422);
+  expect(denied.json()).toMatchObject({ code: 'product_unavailable' });
+  const unknownProductDraft = { ...draft, lines: [{ ...draft.lines[0]!, productId: randomUUID() }] };
+  const unknown = status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 2, draft: unknownProductDraft }), 200);
+  expect(unknown.json().validation).toEqual(foreign.json().validation);
+  const packWithoutMapping = { ...draft, lines: [{ ...draft.lines[0]!, unit: 'pack' }] };
+  const saved = status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 3, draft: packWithoutMapping }), 200);
+  expect(saved.json()).toMatchObject({ revision: 4, validation: { reason: 'unknown_pack' } });
+  const reject = { expectedRevision: 4, reason: 'Incomplete supporting information' };
+  status(await request('POST', path + '/approve', reviewer, reject, randomUUID()), 422);
+  const key = randomUUID();
+  const rejected = status(await request('POST', path + '/reject', reviewer, reject, key), 200).json();
+  expect(rejected).toMatchObject({ documentId, revision: 4, approvedRevision: null, state: 'rejected' });
+  expect(status(await request('POST', path + '/reject', reviewer, reject, key), 200).json()).toEqual(rejected);
+  status(await request('POST', path + '/approve', reviewer, reject, randomUUID()), 409);
+  expect((await fixture.query('SELECT id FROM invoice_revisions WHERE tenant_id=$1 AND supplier_id=$2', [tenant, draft.supplierId])).rowCount).toBe(0);
+});
+
+it('commits exactly one approval when distinct keys compete for the same revision', async () => {
+  const documentId = await startDraft();
+  const path = documentPath(documentId);
+  const purchaseDraft = await purchase('PUR-RACE');
+  const { rows: mapping } = await fixture.query(`
+    INSERT INTO unit_mappings(tenant_id,supplier_id,product_id,approved_by,base_units_per_pack,version)
+    SELECT $1,$2,$3,id,'500.125',1 FROM memberships WHERE tenant_id=$1 AND issuer=$4 AND subject=$5 RETURNING id
+  `, [tenant, purchaseDraft.supplierId, purchaseDraft.lines[0]!.productId, issuer, reviewerSubject]);
+  const pack = { ...purchaseDraft.lines[0]!, unit: 'pack', mappingId: mapping[0].id };
+  const draft = { ...purchaseDraft, lines: [pack] };
+  status(await request('PUT', path + '/draft', reviewer,
+    { expectedRevision: 1, draft: { ...draft, lines: [{ ...pack, factor: '9999' }] } }), 422);
+  status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 1, draft }), 200);
+  const payload = { expectedRevision: 2, reason: 'Verified synthetic totals' };
+  const responses = await Promise.all([reviewer, owner].map(auth => request('POST', path + '/approve', auth, payload, randomUUID())));
+  expect(responses.map(response => response.statusCode).sort()).toEqual([200, 409]);
+  const duplicate = documentPath(await startDraft());
+  status(await request('PUT', duplicate + '/draft', reviewer, { expectedRevision: 1, draft }), 200);
+  status(await request('POST', duplicate + '/approve', reviewer, payload, randomUUID()), 409);
+  const { rows } = await fixture.query(`
+    SELECT r.revision, l.base_quantity::text, l.mapping_id FROM invoice_revisions r
+    JOIN invoice_lines l ON l.tenant_id=r.tenant_id AND l.revision_id=r.id
+    WHERE r.tenant_id=$1 AND r.supplier_id=$2
+  `, [tenant, draft.supplierId]);
+  expect(rows).toEqual([{ revision: 2, base_quantity: '1000.250000', mapping_id: mapping[0].id }]);
+});
+
+it('enforces immutable draft snapshots and removes review access after membership revocation', async () => {
+  const email = 'revoked-invoice-reviewer@example.test', subject = randomUUID();
+  const member = await bearer(email, subject);
+  const membershipId = await membership(member, email, 'reviewer');
+  const documentId = await startDraft(member);
+  const path = documentPath(documentId);
+  const draft = await purchase('PUR-REVOKED', member);
+  status(await request('PUT', path + '/draft', member, { expectedRevision: 1, draft }), 200);
+
+  const client = new pg.Client({ connectionString: databaseUrl('T03_TEST_DATABASE_URL', 'profitguard_app') });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('profitguard.tenant',$1,true), set_config('profitguard.issuer',$2,true), set_config('profitguard.subject',$3,true)",
+      [tenant, issuer, subject]);
+    expect((await client.query('SELECT id FROM manual_drafts WHERE document_id=$1 AND revision=2', [documentId])).rowCount).toBe(1);
+    await expect(client.query('UPDATE manual_drafts SET payload=NULL WHERE document_id=$1 AND revision=2', [documentId]))
+      .rejects.toMatchObject({ code: '42501' });
+  } finally {
+    await client.query('ROLLBACK');
+    await client.end();
+  }
+
+  status(await request('PATCH', route('/members/' + membershipId), owner, { role: 'reviewer', active: false }), 200);
+  status(await request('PUT', path + '/draft', member, { expectedRevision: 2, draft }), 404);
+  status(await request('POST', path + '/approve', member, { expectedRevision: 2, reason: 'Former reviewer' }, randomUUID()), 404);
+  expect(status(await request('GET', path + '/draft', owner), 200).json())
+    .toMatchObject({ revision: 2, state: 'needs_review', approvedRevision: null, draft });
+});

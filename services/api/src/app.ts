@@ -5,6 +5,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 
 import { TENANCY, TenantAccess, type TenantSettings } from './tenancy/access.js';
 import { TenantController } from './tenancy/controller.js';
+import { ManualInvoiceController } from './invoices/controller.js';
 
 @Controller('health')
 class HealthController {
@@ -14,11 +15,11 @@ class HealthController {
   }
 }
 
-@Module({ controllers: [HealthController, TenantController] })
+@Module({ controllers: [HealthController, TenantController, ManualInvoiceController] })
 class AppModule {}
 
 export async function createApp(settings?: TenantSettings): Promise<NestFastifyApplication> {
-  const adapter = new FastifyAdapter({ logger: false, bodyLimit: 1024 });
+  const adapter = new FastifyAdapter({ logger: false, bodyLimit: 64 * 1024 });
   adapter.getInstance().addHook('onRequest', async (request, reply) => {
     if (request.url !== '/api/v1/health') reply.header('Cache-Control', 'private, no-store');
   });

@@ -1,0 +1,133 @@
+export type Role = 'owner' | 'admin' | 'reviewer' | 'viewer';
+export type Currency = 'USD' | 'LKR';
+export const baseUnits = ['g', 'kg', 'mL', 'L', 'each'] as const;
+export type BaseUnit = typeof baseUnits[number];
+export type Workspace = { id: string; name: string; role: Role };
+export type Supplier = { id: string; name: string };
+export type Product = { id: string; name: string; baseUnit: BaseUnit };
+export type Page<T> = { items: T[]; nextCursor: string | null };
+
+export type DraftLine = {
+  productId: string | null;
+  quantity: string | null;
+  unit: BaseUnit | 'pack' | null;
+  mappingId: string | null;
+  subtotal: string | null;
+  lineDiscount: string | null;
+  discountEligible: boolean | null;
+  tax: string | null;
+  taxTreatment: 'recoverable' | 'nonrecoverable' | null;
+};
+
+export type Draft = {
+  supplierId: string | null;
+  invoiceNumber: string | null;
+  date: string | null;
+  currency: Currency | null;
+  freightBasis: 'excluded' | null;
+  headerDiscount: string | null;
+  fees: string | null;
+  total: string | null;
+  lines: DraftLine[];
+};
+
+export const emptyDraft: Draft = {
+  supplierId: null, invoiceNumber: null, date: null, currency: null, freightBasis: null,
+  headerDiscount: null, fees: null, total: null, lines: [],
+};
+
+export type Summary = {
+  documentId: string;
+  revision: number;
+  state: 'needs_review' | 'approved' | 'rejected';
+  approvedRevision: number | null;
+  invoiceNumber: string | null;
+};
+
+export type Invoice = Omit<Summary, 'invoiceNumber'> & {
+  draft: Draft | null;
+  validation: { reason: string | null; difference: string | null };
+};
+
+export const states: Record<Summary['state'], string> = {
+  needs_review: 'Needs review', approved: 'Approved', rejected: 'Rejected',
+};
+
+export class ApiFailure extends Error {
+  constructor(readonly status: number, readonly code: string | null) {
+    super('Invoice API request failed');
+  }
+}
+
+export function message(error: unknown) {
+  if (!(error instanceof ApiFailure)) return 'The invoice API could not be reached. Check the local stack and retry.';
+  switch (error.status) {
+    case 401: return 'Your local session is invalid or expired. Disconnect and enter a fresh synthetic session.';
+    case 403: return 'Your workspace role does not allow this action.';
+    case 404: return 'This record is unavailable in the selected workspace.';
+    case 409:
+      if (error.code === 'duplicate_invoice') return 'An approved invoice already has this supplier, reference and total.';
+      return 'The request conflicts with a saved change. Reload the latest revision before editing again.';
+    case 413: return 'The draft exceeds the allowed request size.';
+    case 422: return validationMessages[error.code ?? ''] ?? 'Review the saved fields and totals before trying again.';
+    case 429: return 'The local API is busy. Wait a moment and retry.';
+    default: return 'The invoice API is temporarily unavailable. Retry the same action.';
+  }
+}
+
+export async function api<T>(token: string, path: string, options: { method?: string; body?: unknown; key?: string } = {}): Promise<T> {
+  const response = await fetch('/api/v1' + path, {
+    method: options.method ?? 'GET',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      Accept: 'application/json',
+      ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(options.key ? { 'Idempotency-Key': options.key } : {}),
+    },
+    body: options.body === undefined ? null : JSON.stringify(options.body),
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    const problem: unknown = await response.json().catch(() => null);
+    const code = problem && typeof problem === 'object' && 'code' in problem && typeof problem.code === 'string'
+      ? problem.code : null;
+    throw new ApiFailure(response.status, code);
+  }
+  return response.json() as Promise<T>;
+}
+
+export function tenantPath(tenantId: string) {
+  return '/tenants/' + encodeURIComponent(tenantId);
+}
+
+export function documentPath(tenantId: string, documentId: string) {
+  return tenantPath(tenantId) + '/documents/' + encodeURIComponent(documentId);
+}
+
+export function nextPage(path: string, cursor: string | null) {
+  return cursor ? path + '?after=' + encodeURIComponent(cursor) : path;
+}
+
+export const validationMessages: Record<string, string> = {
+  incomplete_draft: 'Complete the required invoice and line fields.',
+  unknown_amount: 'Enter the amounts shown on the source. Enter zero only when the source confirms it.',
+  unknown_currency: 'Choose the currency stated on the source.',
+  unknown_tax: 'Enter the tax amount and tax treatment on every line.',
+  invalid_invoice: 'Complete the required invoice and line fields.',
+  invalid_amount: 'Check the precision and range of the entered amounts.',
+  unsupported_freight_basis: 'Confirm that the line prices exclude freight.',
+  unknown_discount_basis: 'Mark the lines eligible for the invoice-level discount.',
+  discount_exceeds_subtotal: 'A discount exceeds its eligible subtotal.',
+  total_mismatch: 'The entered total is outside the reconciliation tolerance.',
+  invalid_quantity: 'Enter a positive quantity for each line.',
+  unknown_quantity: 'Enter each quantity and its unit.',
+  supplier_unavailable: 'Choose an available supplier.',
+  product_unavailable: 'Choose an available product for each line.',
+  mapping_unavailable: 'The saved pack mapping is unavailable. Choose a compatible direct unit.',
+  approved_supplier_locked: 'The supplier is fixed for an approved invoice and its amendments.',
+  missing_mapping: 'Check the product and unit for each line.',
+  incompatible_units: 'Choose units compatible with each product’s base unit.',
+};

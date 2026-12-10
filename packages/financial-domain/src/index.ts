@@ -7,7 +7,7 @@ const units = {
   g: ['mass', '1'], kg: ['mass', '1000'], mL: ['volume', '1'], L: ['volume', '1000'], each: ['count', '1'],
 } as const satisfies Record<BaseUnit, readonly [string, string]>;
 
-function quantityInBaseUnits(line: Line) {
+export function quantityInBaseUnits(line: Line) {
   if (line.quantity === null || line.unit === null || line.baseUnit === null) throw new Review('unknown_quantity');
   let count = new Exact(line.quantity);
   let unit: BaseUnit;

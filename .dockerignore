@@ -9,9 +9,11 @@
 !apps/web/next.config.mjs
 !apps/web/postcss.config.mjs
 !apps/web/app/**/*.tsx
+!apps/web/app/**/*.ts
 !apps/web/app/**/*.css
 !packages/contracts/package.json
-!packages/contracts/src/tenancy.ts
+!packages/contracts/src/*.ts
+!packages/financial-domain/src/*.ts
 !packages/financial-domain/package.json
 !services/api/package.json
 !services/api/tsconfig.json
