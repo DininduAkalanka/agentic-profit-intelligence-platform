@@ -39,6 +39,7 @@ export const productCreate = z.strictObject({ name, baseUnit });
 export const productResult = productCreate.extend({ id });
 export const productPage = z.strictObject({ items: z.array(productResult).max(100), nextCursor: id.nullable() });
 export const reviewPagination = pagination;
+export const exportPagination = pagination.extend({ limit: z.string().regex(/^(?:100|[1-9][0-9]?)$/).optional() });
 export const reviewSchemas = { DraftSave: draftSave, InvoiceDecision: decision, InvoiceAmendment: amendment,
   ManualRecord: manualRecord, ManualPage: manualPage, SupplierCreate: supplierCreate,
   SupplierResult: supplierCreate.extend({ id }),

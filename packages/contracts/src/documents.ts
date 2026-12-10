@@ -50,6 +50,18 @@ export const openapi = {
       get: protectedOperation('listProducts','ProductPage','200',[tenantParam,afterParam]),
       post: protectedOperation('createProduct','ProductResult','201',[tenantParam],'ProductCreate'),
     },
+    '/api/v1/tenants/{tenantId}/exports/invoices': { get: {
+      operationId: 'exportApprovedInvoices', 'x-implementation-status': 'implemented', security: [{ bearerAuth: [] }],
+      description: 'Owner/admin. One audited page of active approved revisions ordered by document ID. Each request reads a fresh snapshot.',
+      parameters: [tenantParam, afterParam, { in: 'query', name: 'limit', schema: { type: 'integer', minimum: 1, maximum: 100, default: 100 } }],
+      responses: {
+        '200': { description: 'UTF-8 CSV with CRLF line endings. Columns in order: document_id, approved_revision, invoice_number, invoice_date, supplier, currency, total. The invoice number and stated total come from the active approved snapshot. Total preserves the source decimal text and currency. Text fields are CSV-escaped and spreadsheet formula prefixes are neutralized. An empty page contains the header only.',
+          headers: { 'X-Next-Cursor': { description: 'Present when another page is available. Supply as after.', schema: { type: 'string', format: 'uuid' } } },
+          content: { 'text/csv': { schema: { type: 'string' } } } },
+        '401': error('Verified session required'), '403': error('Owner or admin required'), '404': error('Workspace unavailable'),
+        '422': error('Invalid page request'), '503': error('Dependency unavailable'),
+      },
+    } },
     '/api/v1/health': { get: {
       operationId: 'getHealth', 'x-implementation-status': 'implemented',
       responses: { '200': { description: 'Process is live', content: body('Health') } },

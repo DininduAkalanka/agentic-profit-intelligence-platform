@@ -2,11 +2,12 @@ import type { FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Res, UseFilters, UseGuards } from '@nestjs/common';
 import { manualRequestSchema } from '@profitguard/contracts';
-import { amendment, decision, draftSave, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
+import { amendment, decision, draftSave, exportPagination, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
 import { id } from '@profitguard/contracts/tenancy';
 import { failure, TENANCY, TenantAccess } from '../tenancy/access.js';
 import { Actor, ProblemFilter, SessionGuard } from '../tenancy/guard.js';
 import type { Identity } from '../tenancy/session.js';
+import { exportInvoices } from './export.js';
 import { amendInvoice, createDocument, decideDocument, listDocuments, readDocument, requireReviewer, saveDocument } from './review.js';
 
 function parse<T>(schema: z.ZodType<T>, value: unknown) {
@@ -22,6 +23,20 @@ const tenantId = (value: string) => parse(id, value).toLowerCase();
 @Controller('tenants/:tenantId')
 export class ManualInvoiceController {
   constructor(@Inject(TENANCY) private readonly access: TenantAccess) {}
+
+  @Get('exports/invoices')
+  async exportApproved(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Query() query: unknown,
+    @Res({ passthrough: true }) response: FastifyReply) {
+    const scope = tenantId(tenant);
+    const page = await this.access.transact(actor, scope, tx => {
+      const { after, limit } = parse(exportPagination, query);
+      return exportInvoices(tx, scope, after, limit === undefined ? 100 : Number(limit));
+    });
+    response.type('text/csv; charset=utf-8').header('Content-Disposition', 'attachment; filename="approved-invoices.csv"')
+      .header('X-Content-Type-Options', 'nosniff');
+    if (page.next) response.header('X-Next-Cursor', page.next);
+    return page.csv;
+  }
 
   @Get('documents')
   list(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Query() query: unknown) {
