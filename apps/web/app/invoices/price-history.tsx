@@ -33,6 +33,27 @@ function Change({ item, comparison }: { item: Price; comparison: NonNullable<Pri
   </>;
 }
 
+export function PriceDetails({ item, disabled, onOpen }: { item: Price; disabled: boolean; onOpen: ((invoiceId: string) => void) | null }) {
+  const invoiceName = (source: Source) => onOpen
+    ? <button type="button" className="invoice-link" disabled={disabled} onClick={() => onOpen(source.invoiceId)}>invoice {source.invoiceNumber}</button>
+    : <>invoice {source.invoiceNumber}</>;
+
+  return <>
+    <div className="invoice-section-head">
+      <strong>{item.product.name}</strong>
+      <strong>{item.currency} {price(item.unitCost)} per {item.baseUnit}</strong>
+    </div>
+    <p>{item.supplier.name}, {item.date}, {invoiceName(item)}</p>
+    {item.comparison
+      ? <>
+        <p className="invoice-price-change"><Change item={item} comparison={item.comparison} /></p>
+        <p className="invoice-muted">Before: {item.currency} {price(item.comparison.baseline.unitCost)} per {item.baseUnit} on {item.comparison.baseline.date}, {invoiceName(item.comparison.baseline)}</p>
+      </>
+      : <p className="invoice-muted">{noComparison[item.reason ?? ''] ?? 'The amounts are too large to compare.'}</p>}
+    {item.taxTreatment === 'nonrecoverable' && <p className="invoice-muted">Includes tax that cannot be recovered.</p>}
+  </>;
+}
+
 export function PriceHistory({ suppliers, products, disabled, load, onOpen }: {
   suppliers: Supplier[]; products: Product[]; disabled: boolean;
   load: (filter: string, cursor: string | null) => Promise<Page<Price> | null>;
@@ -55,10 +76,6 @@ export function PriceHistory({ suppliers, products, disabled, load, onOpen }: {
     if (next) setShown({ ...shown, page: { items: [...shown.page.items, ...next.items], nextCursor: next.nextCursor } });
   }
 
-  const invoiceName = (source: Source) => onOpen
-    ? <button type="button" className="invoice-link" disabled={disabled} onClick={() => onOpen(source.invoiceId)}>invoice {source.invoiceNumber}</button>
-    : <>invoice {source.invoiceNumber}</>;
-
   return <>
     <p className="invoice-muted">What you paid per unit on approved invoices, compared with the last earlier purchase from the same supplier.</p>
     <form className="invoice-catalog-form" onSubmit={show}>
@@ -80,18 +97,7 @@ export function PriceHistory({ suppliers, products, disabled, load, onOpen }: {
       ? <p className="invoice-muted">No approved purchases match.</p>
       : <ul className="invoice-prices" aria-label="Prices">
         {shown.page.items.map(item => <li key={item.lineId}>
-          <div className="invoice-section-head">
-            <strong>{item.product.name}</strong>
-            <strong>{item.currency} {price(item.unitCost)} per {item.baseUnit}</strong>
-          </div>
-          <p>{item.supplier.name}, {item.date}, {invoiceName(item)}</p>
-          {item.comparison
-            ? <>
-              <p className="invoice-price-change"><Change item={item} comparison={item.comparison} /></p>
-              <p className="invoice-muted">Before: {item.currency} {price(item.comparison.baseline.unitCost)} per {item.baseUnit} on {item.comparison.baseline.date}, {invoiceName(item.comparison.baseline)}</p>
-            </>
-            : <p className="invoice-muted">{noComparison[item.reason ?? ''] ?? 'The amounts are too large to compare.'}</p>}
-          {item.taxTreatment === 'nonrecoverable' && <p className="invoice-muted">Includes tax that cannot be recovered.</p>}
+          <PriceDetails item={item} disabled={disabled} onOpen={onOpen} />
         </li>)}
       </ul>)}
     {shown?.page.nextCursor && <button type="button" className="invoice-button" disabled={disabled} onClick={() => void more()}>More prices</button>}

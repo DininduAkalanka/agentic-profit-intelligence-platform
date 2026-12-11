@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { CsvImport, type ImportOutcome } from './csv-import';
 import { DraftEditor } from './draft-editor';
 import { DuplicateNotice } from './duplicate-notice';
+import { PriceAlerts, type Alert, type AlertDecision, type AlertStatus } from './price-alerts';
 import { PriceHistory, type Price } from './price-history';
 import {
   ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
@@ -150,6 +151,8 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
   const [editEpoch, setEditEpoch] = useState(0);
   const [approvals, setApprovals] = useState(0);
   const priceCard = useRef<HTMLDetailsElement>(null);
+  const alertCard = useRef<HTMLDetailsElement>(null);
+  const [alerts, setAlerts] = useState<{ status: AlertStatus; page: Page<Alert> }>({ status: 'open', page: emptyPage });
   const [action, setAction] = useState<ReviewAction | null>(null);
   const [distinctFrom, setDistinctFrom] = useState<Duplicate | null>(null);
   const [reason, setReason] = useState('');
@@ -231,12 +234,14 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
 
   async function chooseWorkspace(selected: Workspace, documentId?: string) {
     const path = tenantPath(selected.id);
-    const [suppliers, products, page] = await Promise.all([
+    const [suppliers, products, page, open] = await Promise.all([
       api<Page<Supplier>>(token.current, path + '/suppliers'),
       api<Page<Product>>(token.current, path + '/products'),
       selected.role === 'viewer' ? emptyPage : api<Page<Summary>>(token.current, path + '/documents'),
+      api<Page<Alert>>(token.current, path + '/alerts?status=open'),
     ]);
     setWorkspace(selected);
+    setAlerts({ status: 'open', page: open });
     setCatalog({ suppliers, products });
     setDocuments(page);
     setInvoice(null);
@@ -286,6 +291,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     setWorkspace(null);
     setCatalog({ suppliers: emptyPage, products: emptyPage });
     setDocuments(emptyPage);
+    setAlerts({ status: 'open', page: emptyPage });
     setInvoice(null);
     setError('');
     setNotice('');
@@ -366,6 +372,39 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     return outcome;
   }
 
+  async function refreshAlerts(status: AlertStatus, cursor: string | null = null) {
+    if (!workspace) return;
+    const page = await api<Page<Alert>>(token.current,
+      tenantPath(workspace.id) + '/alerts?status=' + status + (cursor ? '&after=' + encodeURIComponent(cursor) : ''));
+    setAlerts(previous => ({ status, page: cursor ? { ...page, items: [...previous.page.items, ...page.items] } : page }));
+  }
+
+  async function decideAlert({ alert, status, reason }: AlertDecision) {
+    if (!workspace) return false;
+    let changed = '';
+    const saved = await run(async () => {
+      await api<Alert>(token.current, tenantPath(workspace.id) + '/alerts/' + encodeURIComponent(alert.lineId), {
+        method: 'PATCH', body: { baselineLineId: alert.comparison.baseline.lineId, expectedVersion: alert.version, status, reason },
+      });
+      await refreshAlerts(alerts.status);
+      setNotice(status === 'acknowledged' ? 'Alert acknowledged.' : 'Alert dismissed.');
+    }, caught => {
+      if (caught instanceof ApiFailure && caught.code === 'alert_changed') changed = message(caught);
+      else setError(message(caught));
+    });
+    if (changed && await run(() => refreshAlerts(alerts.status))) setError(changed);
+    return saved || changed !== '';
+  }
+
+  function openSource(invoiceId: string) {
+    if (dirty) {
+      setError('Save or discard your changes before opening another invoice.');
+      return;
+    }
+    for (const card of [priceCard, alertCard]) if (card.current) card.current.open = false;
+    openRecord(invoiceId);
+  }
+
   async function loadPrices(filter: string, cursor: string | null) {
     if (!workspace) return null;
     let page: Page<Price> | null = null;
@@ -429,7 +468,11 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       const saved = await api<Invoice>(token.current, path, { method: 'POST', body, key: reviewKey.current.key });
       reviewKey.current = null;
       saveRecord(saved);
-      if (action === 'approve') setApprovals(value => value + 1);
+      if (action === 'approve') {
+        setApprovals(value => value + 1);
+        // The approval is saved. A failed refresh must not look like a failed approval.
+        await refreshAlerts('open').catch(() => undefined);
+      }
       setNotice(action === 'approve' ? 'Invoice approved.' : action === 'reject' ? 'Draft rejected.' : action === 'distinct' ? 'Marked as different.' : 'Amendment draft created.');
     }, caught => {
       if (caught instanceof ApiFailure && caught.code === 'revision_conflict') {
@@ -504,17 +547,18 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
             <button type="button" className="invoice-button" onClick={disconnect} disabled={inhibited}>Disconnect</button>
             {!workspaces.items.length && <WorkspaceForm disabled={busy} submit={createWorkspace} />}
           </section>
+          {workspace && <details ref={alertCard} className="invoice-card invoice-catalog invoice-prices-card">
+            <summary>Price alerts{alerts.status === 'open' && alerts.page.items.length > 0
+              && ` (${alerts.page.items.length}${alerts.page.nextCursor ? '+' : ''})`}</summary>
+            <PriceAlerts key={workspace.id} alerts={alerts.page} status={alerts.status} disabled={busy}
+              onStatus={status => void run(() => refreshAlerts(status))}
+              onMore={() => void run(() => refreshAlerts(alerts.status, alerts.page.nextCursor))}
+              onOpen={canReview ? openSource : null} onDecide={canReview ? decideAlert : null} />
+          </details>}
           {workspace && <details ref={priceCard} className="invoice-card invoice-catalog invoice-prices-card">
             <summary>Price history</summary>
             <PriceHistory key={workspace.id + '/' + approvals} suppliers={catalog.suppliers.items} products={catalog.products.items}
-              disabled={busy} load={loadPrices} onOpen={canReview ? invoiceId => {
-                if (dirty) {
-                  setError('Save or discard your changes before opening another invoice.');
-                  return;
-                }
-                if (priceCard.current) priceCard.current.open = false;
-                openRecord(invoiceId);
-              } : null} />
+              disabled={busy} load={loadPrices} onOpen={canReview ? openSource : null} />
           </details>}
           {workspace?.role === 'viewer' && <section className="invoice-card">
             <h2>Invoice review access</h2>

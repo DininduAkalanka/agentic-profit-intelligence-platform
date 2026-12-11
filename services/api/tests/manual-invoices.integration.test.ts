@@ -827,3 +827,101 @@ it('keeps duplicate decisions permanent, personal and inside their workspace', a
     await client.end();
   }
 });
+
+it('raises price alerts at exactly 5% and keeps a decision only while both prices stand', async () => {
+  const base = await purchase('ALERT');
+  const { supplierId } = base, line = base.lines[0]!;
+  const draftFor = (number: string, date: string, total: string) => ({ ...base, invoiceNumber: number, date, total, headerDiscount: '0.00',
+    lines: [{ ...line, quantity: '10', subtotal: total, lineDiscount: '0.00', tax: '0.00' }] });
+  async function buy(number: string, date: string, total: string) {
+    const id = await startDraft();
+    status(await request('PUT', documentPath(id) + '/draft', reviewer, { expectedRevision: 1, draft: draftFor(number, date, total) }), 200);
+    status(await request('POST', documentPath(id) + '/approve', reviewer, { expectedRevision: 2, reason: 'Checked' }, randomUUID()), 200);
+    return id;
+  }
+  type Item = { lineId: string; invoiceNumber: string; status: string; version: number; decision: { reason: string } | null;
+    comparison: { baseline: { lineId: string; invoiceNumber: string } } };
+  const list = async (query = '', auth = viewer) =>
+    status(await request('GET', route('/alerts?supplierId=' + supplierId + query), auth), 200).json<{ items: Item[]; nextCursor: string | null }>();
+  const numbers = async (query = '') => (await list(query)).items.map(item => item.invoiceNumber);
+  const decide = (item: Item, change: object = {}, auth = reviewer) => request('PATCH', route('/alerts/' + item.lineId), auth,
+    { baselineLineId: item.comparison.baseline.lineId, expectedVersion: item.version, status: 'acknowledged', reason: 'Supplier raised it', ...change });
+
+  await buy('A-1', '2026-11-01', '100.00');
+  const second = await buy('A-2', '2026-11-02', '105.00');
+  await buy('A-3', '2026-11-03', '110.24');
+  await buy('A-4', '2026-11-04', '120.00');
+  await buy('A-5', '2026-11-05', '90.00');
+  expect(await numbers()).toEqual(['A-4', 'A-2']);
+  const [fourth, two] = (await list()).items as [Item, Item];
+  expect(two).toMatchObject({ type: 'price_increase', status: 'open', version: 0, decision: null, unitCost: '0.010500',
+    comparison: { baseline: { invoiceNumber: 'A-1' }, changePct: '5.00', estimatedImpact: '5.00', increaseAlert: true } });
+  // Every price the domain marks as an increase is an alert, and nothing else is.
+  const prices = status(await request('GET', route('/price-observations?supplierId=' + supplierId), viewer), 200)
+    .json<{ items: { invoiceNumber: string; comparison: { increaseAlert: boolean } | null }[] }>();
+  expect(prices.items.filter(item => item.comparison?.increaseAlert).map(item => item.invoiceNumber)).toEqual(await numbers());
+  expect(await numbers('&from=2026-11-03&type=price_increase')).toEqual(['A-4']);
+
+  status(await decide(two, {}, ''), 401);
+  status(await decide(two, {}, viewer), 403);
+  status(await decide(two, {}, foreignOwner), 404);
+  for (const change of [{ status: 'open' }, { reason: ' ' }, { extra: 1 }]) status(await decide(two, change), 422);
+  status(await decide(two, { expectedVersion: 1 }), 409);
+  expect(status(await decide(two, { baselineLineId: fourth.lineId }), 409).json()).toMatchObject({ code: 'alert_changed' });
+  status(await request('PATCH', route('/alerts/' + randomUUID()), reviewer, { baselineLineId: two.lineId, expectedVersion: 0, status: 'dismissed', reason: 'x' }), 404);
+  status(await request('GET', route('/alerts')), 401);
+  status(await request('GET', route('/alerts'), foreignOwner), 404);
+  for (const query of ['status=closed', 'type=fraud', 'after=' + randomUUID()]) status(await request('GET', route('/alerts?' + query), viewer), 422);
+
+  const both = await Promise.all([decide(two), decide(two, { status: 'dismissed' })]);
+  expect(both.map(response => response.statusCode).sort()).toEqual([200, 409]);
+  expect(both.find(response => response.statusCode === 200)!.json()).toMatchObject({ version: 1, decision: { reason: 'Supplier raised it' } });
+  status(await decide(two, { expectedVersion: 1, status: 'dismissed', reason: 'One-off' }), 200);
+  expect(await numbers('&status=open')).toEqual(['A-4']);
+  expect(await numbers('&status=acknowledged')).toEqual([]);
+  expect((await list('&status=dismissed')).items).toMatchObject([{ invoiceNumber: 'A-2', version: 2, decision: { reason: 'One-off' } }]);
+  expect(await numbers()).toEqual(['A-4', 'A-2']);
+  const { rows } = await fixture.query("SELECT details->>'reason' AS reason FROM audit_events WHERE target_id=$1 AND action IN ('alert_acknowledged','alert_dismissed') ORDER BY created_at", [two.lineId]);
+  expect(rows).toEqual([{ reason: 'Supplier raised it' }, { reason: 'One-off' }]);
+
+  // A decision about another earlier price says nothing about the new one.
+  status(await decide(fourth, { status: 'dismissed' }), 200);
+  expect(await numbers('&status=open')).toEqual([]);
+  await buy('A-3B', '2026-11-03', '108.00');
+  expect((await list('&status=open')).items).toMatchObject([{ invoiceNumber: 'A-4', version: 0, comparison: { baseline: { invoiceNumber: 'A-3B' } } }]);
+  expect(status(await decide(fourth), 409).json()).toMatchObject({ code: 'alert_changed' });
+
+  // Amending the purchase opens its alert again. Amending the earlier price away removes it.
+  const amend = async (id: string, approved: number, date: string, total: string) => {
+    status(await request('POST', route('/invoices/' + id + '/amend'), reviewer, { expectedApprovedRevision: approved, reason: 'Correct' }, randomUUID()), 200);
+    status(await request('PUT', documentPath(id) + '/draft', reviewer, { expectedRevision: approved + 1, draft: draftFor('A-2', date, total) }), 200);
+    status(await request('POST', documentPath(id) + '/approve', reviewer, { expectedRevision: approved + 2, reason: 'Checked' }, randomUUID()), 200);
+  };
+  await amend(second, 2, '2026-11-02', '106.00');
+  expect((await list('&status=open')).items).toMatchObject([{ invoiceNumber: 'A-4' }, { invoiceNumber: 'A-2', version: 0, decision: null }]);
+  status(await decide(two, { expectedVersion: 2 }), 409);
+  await amend(second, 4, '2026-11-02', '101.00');
+  expect((await numbers()).sort()).toEqual(['A-3', 'A-3B', 'A-4']);
+}, 30_000);
+
+it('lets the application record alert decisions only through the audited check', async () => {
+  const client = new pg.Client({ connectionString: databaseUrl('T03_TEST_DATABASE_URL', 'profitguard_app') });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    expect((await client.query('SELECT reason FROM alert_decisions')).rowCount).toBe(0);
+    await client.query("SELECT set_config('profitguard.tenant',$1,true), set_config('profitguard.issuer',$2,true), set_config('profitguard.subject',$3,true)",
+      [tenant, issuer, reviewerSubject]);
+    expect((await client.query('SELECT reason FROM alert_decisions')).rowCount).toBe(3);
+    for (const change of ['INSERT INTO alert_decisions SELECT * FROM alert_decisions', "UPDATE alert_decisions SET reason='y'", 'DELETE FROM alert_decisions']) {
+      await client.query('SAVEPOINT kept');
+      await expect(client.query(change)).rejects.toMatchObject({ code: '42501' });
+      await client.query('ROLLBACK TO kept');
+    }
+    await client.query("SELECT set_config('profitguard.subject',$1,true)", [randomUUID()]);
+    expect((await client.query("SELECT guard.decide_alert(gen_random_uuid(),gen_random_uuid(),1,0,'dismissed','x') AS outcome")).rows).toEqual([{ outcome: 403 }]);
+  } finally {
+    await client.query('ROLLBACK');
+    await client.end();
+  }
+});

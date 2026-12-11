@@ -380,6 +380,8 @@ The authoritative machine-readable contract is [`packages/contracts/v1/openapi.j
 | GET | `/tenants/{tenantId}/members` | List members | Implemented |
 | PATCH | `/tenants/{tenantId}/members/{memberId}` | Change membership | Implemented |
 | GET | `/tenants/{tenantId}/suppliers` | List suppliers | Implemented |
+| GET | `/tenants/{tenantId}/alerts` | List price alerts | Implemented |
+| PATCH | `/tenants/{tenantId}/alerts/{id}` | Acknowledge or dismiss a price alert | Implemented |
 | GET | `/tenants/{tenantId}/price-observations` | List approved prices with the last earlier price | Implemented |
 | GET | `/tenants/{tenantId}/unit-mappings` | List current pack sizes | Implemented |
 | POST | `/tenants/{tenantId}/documents/{id}/distinct` | Mark a possible duplicate as a different invoice | Implemented |
@@ -608,6 +610,10 @@ A decision covers the exact draft revision and the exact approval it was compare
 Open "Price history" on the invoice screen to see what each approved purchase cost per unit. Every member can read it. Each price is compared with the last purchase on an earlier date that has the same supplier, product, currency and tax treatment. Purchases on the same date are not compared with each other.
 
 An increase of 5% or more is highlighted. The extra cost is an estimate: the price difference times the quantity bought. Prices are calculated from the approved invoices on every read, so a backdated invoice or an amendment updates the later comparisons. The list starts with the newest invoice date.
+
+### Price alerts
+
+A purchase that costs at least 5% more per unit than the last earlier one raises a price alert. Every member can read the alerts. A reviewer can acknowledge one, when the increase is real, or dismiss it, when it needs no attention. Both need a reason, and the reason can be replaced later. Alerts are calculated from the approved invoices, so an amendment removes an alert that no longer applies. A decision covers the two exact prices it was made about: if either changes, the alert opens again.
 
 ### Export approved invoices
 

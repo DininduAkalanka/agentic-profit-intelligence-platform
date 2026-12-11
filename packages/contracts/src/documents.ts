@@ -38,6 +38,10 @@ function protectedOperation(operationId: string, output: keyof typeof operations
       '403': error('Role denied'), '404': error('Resource unavailable'), '409': error('Conflicting state, revision, or request'),
       '422': error('Invalid request'), ...(input ? bodyErrors : {}), ...serverError, '503': error('Dependency unavailable') } };
 }
+const priceFilters = [afterParam,
+  ...['supplierId','productId'].map(name => ({ in: 'query', name, schema: { type: 'string', format: 'uuid' } })),
+  { in: 'query', name: 'currency', schema: { type: 'string', enum: ['USD','LKR'] } },
+  ...['from','to'].map(name => ({ in: 'query', name, schema: { type: 'string', format: 'date' } }))];
 const created = { 'application/json': { schema: { oneOf: [ref('InitialManualDraft'), ref('InvoiceImport')] } } };
 export const openapi = {
   openapi: '3.1.1', info: { title: 'ProfitGuard local API', version: '1.0.0' },
@@ -118,10 +122,15 @@ export const openapi = {
       post: protectedOperation('markInvoiceDistinct','ManualRecord','200',[tenantParam,documentParam,idempotencyParam],'DistinctInvoice'),
     },
     '/api/v1/tenants/{tenantId}/price-observations': {
-      get: protectedOperation('listPriceObservations','PriceObservationPage','200',[tenantParam,afterParam,
-        ...['supplierId','productId'].map(name => ({ in: 'query', name, schema: { type: 'string', format: 'uuid' } })),
-        { in: 'query', name: 'currency', schema: { type: 'string', enum: ['USD','LKR'] } },
-        ...['from','to'].map(name => ({ in: 'query', name, schema: { type: 'string', format: 'date' } }))]),
+      get: protectedOperation('listPriceObservations','PriceObservationPage','200',[tenantParam,...priceFilters]),
+    },
+    '/api/v1/tenants/{tenantId}/alerts': {
+      get: protectedOperation('listAlerts','PriceAlertPage','200',[tenantParam,...priceFilters,
+        { in: 'query', name: 'status', schema: { type: 'string', enum: ['open','acknowledged','dismissed'] } },
+        { in: 'query', name: 'type', schema: { type: 'string', enum: ['price_increase'] } }]),
+    },
+    '/api/v1/tenants/{tenantId}/alerts/{id}': {
+      patch: protectedOperation('decideAlert','PriceAlert','200',[tenantParam,documentParam],'AlertDecision'),
     },
     '/api/v1/tenants/{tenantId}/invoices/{id}/amend': {
       post: protectedOperation('amendInvoice','ManualRecord','200',[tenantParam,documentParam,idempotencyParam],'InvoiceAmendment'),
