@@ -14,6 +14,8 @@ export const tenantSchemas = {
   WorkspaceInput: workspaceInput, CreatedWorkspace: z.strictObject({ id }),
   WorkspacePage: page(z.strictObject({ id, name, role, membershipId: id })),
   InvitationInput: inviteInput, IssuedInvitation: z.strictObject({ id, token }), AcceptInvitation: acceptInput,
+  InvitationPage: page(z.strictObject({ id, email: z.email(), role: inviteInput.shape.role, expiresAt: z.iso.datetime() })),
+  RevokedInvitation: z.strictObject({ id }),
   AcceptedMembership: z.strictObject({ membershipId: id }), ChangeMember: memberChange,
   ChangedMember: memberChange.extend({ id }), MemberPage: page(memberChange.extend({ id, email: z.email().nullable() })),
   SupplierPage: page(z.strictObject({ id, name })),
