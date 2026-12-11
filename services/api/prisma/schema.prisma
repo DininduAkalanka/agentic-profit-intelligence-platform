@@ -58,6 +58,7 @@ model Membership {
   active           Boolean       @default(true)
   organization     Organization  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   approvedMappings UnitMapping[]
+  approvedRevisions InvoiceRevision[]
   issuedInvitations Invitation[]
   manualReceipts ManualReceipt[]
 
@@ -148,6 +149,15 @@ model InvoiceRevision {
   revision    Int
   invoiceDate DateTime      @map("invoice_date") @db.Date
   currency    String        @db.VarChar(3)
+  invoiceNumber  String     @map("invoice_number") @db.VarChar(80)
+  total          Decimal    @db.Decimal(16, 2)
+  headerDiscount Decimal    @map("header_discount") @db.Decimal(16, 2)
+  fees           Decimal    @db.Decimal(16, 2)
+  freightBasis   String     @map("freight_basis")
+  approvedBy     String     @map("approved_by") @db.Uuid
+  approvedAt     DateTime   @default(dbgenerated("now()")) @map("approved_at") @db.Timestamptz(3)
+  reason         String     @db.VarChar(500)
+  approver       Membership @relation(fields: [tenantId, approvedBy], references: [tenantId, id], onDelete: Restrict)
   invoice     Invoice       @relation(fields: [tenantId, supplierId, invoiceId], references: [tenantId, supplierId, id], onDelete: Restrict)
   lines       InvoiceLine[]
 
@@ -168,11 +178,22 @@ model InvoiceLine {
   mappingId    String?         @map("mapping_id") @db.Uuid
   netCost      Decimal         @map("net_cost") @db.Decimal(16, 2)
   baseQuantity Decimal         @map("base_quantity") @db.Decimal(20, 6)
+  position          Int
+  quantity          Decimal  @db.Decimal(20, 6)
+  unit              String
+  baseUnit          String   @map("base_unit")
+  subtotal          Decimal  @db.Decimal(16, 2)
+  lineDiscount      Decimal  @map("line_discount") @db.Decimal(16, 2)
+  allocatedDiscount Decimal  @map("allocated_discount") @db.Decimal(16, 2)
+  discountEligible  Boolean? @map("discount_eligible")
+  tax               Decimal  @db.Decimal(16, 2)
+  taxTreatment      String   @map("tax_treatment")
   revision     InvoiceRevision @relation(fields: [tenantId, supplierId, revisionId], references: [tenantId, supplierId, id], onDelete: Restrict)
   product      Product         @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
   mapping      UnitMapping?    @relation(fields: [tenantId, supplierId, productId, mappingId], references: [tenantId, supplierId, productId, id], onDelete: Restrict)
 
   @@unique([tenantId, id])
+  @@unique([tenantId, revisionId, position])
   @@map("invoice_lines")
 }
 

@@ -309,8 +309,12 @@ it('round-trips the original money and quantities through Prisma and rejects cro
   const docs = [];
   for (const [date,cost] of [['2026-11-01','200.00'],['2026-11-03','210.01']] as const) {
     const invoice = (await owner.query('INSERT INTO invoices(tenant_id,supplier_id) VALUES($1,$2) RETURNING id',[a,supplier])).rows[0].id;
-    const revision = (await owner.query("INSERT INTO invoice_revisions(tenant_id,supplier_id,invoice_id,revision,invoice_date,currency) VALUES($1,$2,$3,1,$4,'USD') RETURNING id",[a,supplier,invoice,date])).rows[0].id;
-    await owner.query('INSERT INTO invoice_lines(tenant_id,supplier_id,revision_id,product_id,net_cost,base_quantity) VALUES($1,$2,$3,$4,$5,$6)',[a,supplier,revision,product,cost,'30000']);
+    const revision = (await owner.query(`INSERT INTO invoice_revisions(tenant_id,supplier_id,invoice_id,revision,invoice_date,currency,
+      invoice_number,total,header_discount,fees,freight_basis,approved_by,reason)
+      VALUES($1,$2,$3,1,$4,'USD','SYN',$5,0,0,'excluded',$6,'Synthetic') RETURNING id`,[a,supplier,invoice,date,cost,memberA])).rows[0].id;
+    await owner.query(`INSERT INTO invoice_lines(tenant_id,supplier_id,revision_id,product_id,net_cost,base_quantity,
+      position,quantity,unit,base_unit,subtotal,line_discount,allocated_discount,tax,tax_treatment)
+      VALUES($1,$2,$3,$4,$5,$6,0,$6,'g','g',$5,0,0,0,'nonrecoverable')`,[a,supplier,revision,product,cost,'30000']);
     const row = await access.transact(await access.authenticate(tokenA),a,tx => tx.invoiceLine.findFirstOrThrow({ where:{revisionId:revision} }));
     const fixture = invoiceSchema.parse(JSON.parse(readFileSync('tests/fixtures/purchase-invoice.v1.json','utf8')));
     Object.assign(fixture,{ tenantId:a,supplierId:supplier,revisionId:revision,date,total:row.netCost.toFixed(2) });

@@ -301,8 +301,8 @@ erDiagram
 | `Product` | Tenant-owned product and reference unit |
 | `UnitMapping` | Supplier/product pack conversion, version and approving member |
 | `Invoice` | Supplier-linked purchasing document identity |
-| `InvoiceRevision` | Revision number, invoice date and currency |
-| `InvoiceLine` | Product, optional mapping, comparable cost and quantity |
+| `InvoiceRevision` | Revision number, invoice number, date, currency, total, discount, fees, approver, approval time and reason |
+| `InvoiceLine` | Product, optional mapping, quantity, unit, amounts, tax treatment and comparable cost |
 
 Key integrity choices include UUID identifiers, tenant-aware composite foreign keys and revision uniqueness. Invoice-line costs use `Decimal(16,2)` and base quantities use `Decimal(20,6)`; unit mapping factors use `Decimal(20,6)`. Membership identity is scoped by tenant, issuer and subject. The role enumeration contains `owner`, `admin`, `reviewer` and `viewer`. Consult migrations and API policy code for the exact permissions and database enforcement rules; role names alone are not an authorization matrix.
 
