@@ -61,6 +61,7 @@ model Membership {
   approvedRevisions InvoiceRevision[]
   issuedInvitations Invitation[]
   manualReceipts ManualReceipt[]
+  duplicateDecisions DuplicateDecision[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, issuer, subject])
@@ -167,6 +168,7 @@ model InvoiceRevision {
   @@unique([tenantId, supplierId, id])
   @@unique([tenantId, invoiceId, revision])
   effectiveDocument ManualDocument?
+  duplicateDecisions DuplicateDecision[]
 
   @@map("invoice_revisions")
 }
@@ -227,6 +229,7 @@ model ManualDraft {
   payload    Json?
   createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   document   ManualDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict)
+  duplicateDecisions DuplicateDecision[]
 
   @@unique([tenantId, documentId, revision])
   @@map("manual_drafts")
@@ -243,4 +246,22 @@ model ManualReceipt {
 
   @@id([tenantId, operation, key])
   @@map("manual_receipts")
+}
+
+model DuplicateDecision {
+  tenantId      String          @map("tenant_id") @db.Uuid
+  documentId    String          @map("document_id") @db.Uuid
+  revision      Int
+  otherId       String          @map("other_id") @db.Uuid
+  otherRevision Int             @map("other_revision")
+  ruleVersion   Int             @map("rule_version")
+  reason        String          @db.VarChar(500)
+  decidedBy     String          @map("decided_by") @db.Uuid
+  decidedAt     DateTime        @default(now()) @map("decided_at") @db.Timestamptz(3)
+  draft         ManualDraft     @relation(fields: [tenantId, documentId, revision], references: [tenantId, documentId, revision], onDelete: Restrict)
+  other         InvoiceRevision @relation(fields: [tenantId, otherId, otherRevision], references: [tenantId, invoiceId, revision], onDelete: Restrict)
+  decider       Membership      @relation(fields: [tenantId, decidedBy], references: [tenantId, id], onDelete: Restrict)
+
+  @@id([tenantId, documentId, revision, otherId, otherRevision, ruleVersion])
+  @@map("duplicate_decisions")
 }

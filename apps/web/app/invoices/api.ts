@@ -50,7 +50,13 @@ export type Summary = {
   invoiceNumber: string | null;
 };
 
+export type Duplicate = {
+  documentId: string; revision: number; invoiceNumber: string; date: string; currency: Currency; total: string; lines: number;
+  distinctReason: string | null;
+};
+
 export type Invoice = Summary & {
+  duplicates?: Duplicate[];
   draft: Draft | null;
   approvedDraft: Draft | null;
   validation: { reason: string | null; difference: string | null };
@@ -81,7 +87,7 @@ export function message(error: unknown) {
     case 403: return 'Your workspace role does not allow this action.';
     case 404: return 'This record is unavailable in the selected workspace.';
     case 409:
-      if (error.code === 'duplicate_invoice') return 'An approved invoice already has this supplier, reference and total.';
+      if (error.code === 'duplicate_invoice') return 'An approved invoice has the same supplier, number, currency and total. Compare them before you approve.';
       if (error.code === 'duplicate_supplier') return 'A supplier with this name already exists. Choose it from the supplier list.';
       if (error.code === 'duplicate_product') return 'A product with this name already exists. Choose it from the product list.';
       if (error.code === 'pack_unchanged') return 'This pack size is already saved. Choose it on the invoice line.';

@@ -335,3 +335,46 @@ for (const role of ['reviewer', 'viewer']) test('price history explains each cha
     await expect(page.getByRole('button', { name: 'Show prices' })).toBeHidden();
   }
 });
+
+test('a possible duplicate blocks approval until it is marked as different', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const other = '00000000-0000-4000-8000-000000000009';
+  const draft = { ...emptyFields, supplierId: '00000000-0000-4000-8000-00000000000a', currency: 'USD', total: '20.00', date: '2026-11-02' };
+  const ready = { ...openRecord, revision: 2, draft, validation: { reason: null, difference: '0.00' }, duplicates: [] as object[] };
+  const duplicate = { documentId: other, revision: 4, invoiceNumber: 'syn-001', date: '2026-11-01', currency: 'USD', total: '20.00', lines: 3, distinctReason: null as string | null };
+  await openInvoice(page, ready);
+  await expect(page.getByRole('heading', { name: 'Possible duplicate' })).toBeHidden();
+  const bodies: unknown[] = [];
+  await page.route('**/documents/' + documentId + '/*', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/approve')) {
+      ready.duplicates = [duplicate];
+      await route.fulfill({ status: 409, json: { code: 'duplicate_invoice' } });
+    } else if (path.endsWith('/distinct')) {
+      bodies.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ...ready, duplicates: [{ ...duplicate, distinctReason: 'Second delivery' }] } });
+    } else await route.fulfill({ json: ready });
+  });
+  const approve = page.getByRole('button', { name: 'Approve invoice', exact: true });
+  const dialog = page.getByRole('dialog');
+  await approve.click();
+  await dialog.getByLabel('Reason').fill('Checked');
+  await dialog.getByRole('button', { name: 'Confirm approval' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.invoice-alert')).toContainText('same supplier, number, currency and total');
+  const notice = page.getByRole('region', { name: 'Possible duplicate' });
+  await expect(notice.getByRole('row', { name: 'Date 2026-11-02 2026-11-01' })).toBeVisible();
+  await expect(notice.getByRole('row', { name: 'Total USD 20.00 USD 20.00' })).toBeVisible();
+  await expect(approve).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Reject draft' })).toBeEnabled();
+  await page.screenshot({ path: testInfo.outputPath('duplicate.png'), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await notice.getByRole('button', { name: 'Mark as different' }).click();
+  await dialog.getByLabel('Reason').fill('Second delivery');
+  await dialog.getByRole('button', { name: 'Confirm difference' }).click();
+  await expect(page.getByRole('status')).toHaveText('Marked as different.');
+  expect(bodies).toEqual([{ expectedRevision: 2, duplicateId: other, duplicateRevision: 4, reason: 'Second delivery' }]);
+  await expect(notice).toContainText('Marked as different: Second delivery');
+  await expect(notice.getByRole('button', { name: 'Mark as different' })).toHaveCount(0);
+  await expect(approve).toBeEnabled();
+});

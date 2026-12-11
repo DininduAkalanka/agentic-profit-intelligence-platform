@@ -114,6 +114,9 @@ export const openapi = {
     '/api/v1/tenants/{tenantId}/documents/{id}/reject': {
       post: protectedOperation('rejectManualDraft','ManualRecord','200',[tenantParam,documentParam,idempotencyParam],'InvoiceDecision'),
     },
+    '/api/v1/tenants/{tenantId}/documents/{id}/distinct': {
+      post: protectedOperation('markInvoiceDistinct','ManualRecord','200',[tenantParam,documentParam,idempotencyParam],'DistinctInvoice'),
+    },
     '/api/v1/tenants/{tenantId}/price-observations': {
       get: protectedOperation('listPriceObservations','PriceObservationPage','200',[tenantParam,afterParam,
         ...['supplierId','productId'].map(name => ({ in: 'query', name, schema: { type: 'string', format: 'uuid' } })),

@@ -3,7 +3,7 @@ import { importInvoices } from './import.js';
 import type { z } from 'zod';
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import { manualRequestSchema } from '@profitguard/contracts';
-import { amendment, decision, draftSave, exportPagination, importQuery, packCreate, packPagination, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
+import { amendment, decision, distinctInput, draftSave, exportPagination, importQuery, packCreate, packPagination, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
 import { priceQuery } from '@profitguard/contracts/prices';
 import { id } from '@profitguard/contracts/tenancy';
 import { failure, TENANCY, TenantAccess } from '../tenancy/access.js';
@@ -13,7 +13,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { exportInvoices } from './export.js';
 import { createPack, listPacks } from './packs.js';
 import { listPrices } from './prices.js';
-import { amendInvoice, createDocument, decideDocument, listDocuments, readDocument, requireReviewer, saveDocument } from './review.js';
+import { amendInvoice, createDocument, decideDocument, listDocuments, markDistinct, readDocument, requireReviewer, saveDocument } from './review.js';
 
 function parse<T>(schema: z.ZodType<T>, value: unknown) {
   const parsed = schema.safeParse(value);
@@ -101,6 +101,15 @@ export class ManualInvoiceController {
   reject(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Param('id') document: string, @Body() input: unknown,
     @Headers('idempotency-key') key: unknown) {
     return this.decide(actor, tenant, document, key, input, 'reject');
+  }
+
+  @Post('documents/:id/distinct')
+  @HttpCode(200)
+  distinct(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Param('id') document: string, @Body() input: unknown,
+    @Headers('idempotency-key') key: unknown) {
+    const scope = tenantId(tenant);
+    return this.access.transact(actor, scope, tx =>
+      markDistinct(tx, scope, tenantId(document), parse(id, key).toLowerCase(), parse(distinctInput, input)));
   }
 
   private decide(actor: Identity, tenant: string, document: string, key: unknown, input: unknown, operation: 'approve' | 'reject') {

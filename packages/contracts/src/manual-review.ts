@@ -31,11 +31,17 @@ export const manualRecord = manualListRow.extend({
   // The invoice in effect while a later revision is open or rejected. Receipts saved before this field existed lack it.
   approvedDraft: draftInput.nullable().default(null),
   validation: z.strictObject({ reason: z.string().nullable(), difference: z.string().nullable() }),
+  // Approved invoices that an open draft may repeat. Each one blocks approval until it has a reason why it is different.
+  duplicates: z.array(z.strictObject({
+    documentId: id, revision, invoiceNumber, date: z.iso.date(), currency: z.enum(['USD', 'LKR']), total: decimalText,
+    lines: z.number().int().min(1), distinctReason: reason.nullable(),
+  })).default([]),
 });
 export const manualPage = z.strictObject({ items: z.array(manualListRow).max(100), nextCursor: id.nullable() });
 export const draftSave = z.strictObject({ expectedRevision: revision, draft: draftInput });
 export const decision = z.strictObject({ expectedRevision: revision, reason });
 export const amendment = z.strictObject({ expectedApprovedRevision: revision, reason });
+export const distinctInput = z.strictObject({ expectedRevision: revision, duplicateId: canonicalId, duplicateRevision: revision, reason });
 export const supplierCreate = z.strictObject({ name });
 export const productCreate = z.strictObject({ name, baseUnit });
 export const productResult = productCreate.extend({ id });
@@ -63,7 +69,7 @@ export const packPagination = pagination.extend({ supplierId: canonicalId.option
 export const reviewPagination = pagination;
 export const exportPagination = pagination.extend({ limit: z.string().regex(/^(?:100|[1-9][0-9]?)$/).optional() });
 export const reviewSchemas = { DraftSave: draftSave, InvoiceDecision: decision, InvoiceAmendment: amendment,
-  ManualRecord: manualRecord, ManualPage: manualPage, SupplierCreate: supplierCreate,
+  DistinctInvoice: distinctInput, ManualRecord: manualRecord, ManualPage: manualPage, SupplierCreate: supplierCreate,
   SupplierResult: supplierCreate.extend({ id }),
   ProductCreate: productCreate, ProductResult: productResult, ProductPage: productPage,
   PackSizeCreate: packCreate, PackSize: packResult, PackSizePage: packPage,
