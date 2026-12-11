@@ -180,3 +180,72 @@ test('supplier choices are alphabetical', async ({ page }) => {
   await openInvoice(page, openRecord);
   await expect(page.getByRole('combobox', { name: 'Supplier', exact: true }).locator('option')).toHaveText(['Choose a supplier', 'apple farm', 'Zebra foods']);
 });
+
+test('a pack size can be added and chosen on an invoice line', async ({ page }) => {
+  const supplierId = '00000000-0000-4000-8000-00000000000a', productId = '00000000-0000-4000-8000-00000000000c';
+  const mappingId = '00000000-0000-4000-8000-00000000000d';
+  const bodies = await openInvoice(page, openRecord, () => ({ status: 409, json: { code: 'revision_conflict' } }));
+  const packs: object[] = [];
+  let posted: unknown;
+  await page.route('**/unit-mappings**', async route => {
+    if (route.request().method() === 'POST') {
+      posted = route.request().postDataJSON();
+      packs.push({ id: mappingId, version: 1, ...route.request().postDataJSON() });
+      await route.fulfill({ status: 201, json: packs[0]! });
+    } else {
+      const wanted = new URL(route.request().url()).searchParams.get('supplierId');
+      await route.fulfill({ json: { items: wanted === supplierId ? packs : [], nextCursor: null } });
+    }
+  });
+  await page.route('**/products', route => route.fulfill({ status: 201, json: { id: productId, name: 'Rice', baseUnit: 'kg' } }));
+  await page.getByText('Suppliers and products', { exact: true }).click();
+  await page.getByLabel('Product name').fill('Rice');
+  await page.getByLabel('Product base unit').selectOption('kg');
+  await page.getByRole('button', { name: 'Add product' }).click();
+  await page.getByRole('combobox', { name: 'Supplier', exact: true }).selectOption(supplierId);
+  await page.getByLabel('Pack supplier').selectOption(supplierId);
+  await page.getByLabel('Pack product').selectOption(productId);
+  await page.getByLabel('Pack name').fill('Bag');
+  await page.getByLabel('Amount in one pack (kg)').fill('10');
+  await page.getByLabel('Where the size is stated').fill('Source invoice');
+  await page.getByRole('button', { name: 'Add pack size' }).click();
+  await expect(page.getByRole('status')).toHaveText('Pack size added.');
+  expect(posted).toEqual({ supplierId, productId, label: 'Bag', baseUnitsPerPack: '10', evidence: 'Source invoice' });
+
+  await page.getByRole('button', { name: 'Add line' }).click();
+  const unit = page.getByRole('combobox', { name: 'Unit', exact: true });
+  await expect(unit.locator('option', { hasText: 'Bag' })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Product', exact: true }).selectOption(productId);
+  await unit.selectOption({ label: 'Bag (10 kg)' });
+  await page.getByRole('button', { name: 'Save draft' }).click();
+  await expect.poll(() => bodies.length).toBe(1);
+  expect(bodies[0]).toMatchObject({ draft: { supplierId, lines: [{ productId, unit: 'pack', mappingId }] } });
+});
+
+test('changing the supplier clears a pack that no longer applies', async ({ page }) => {
+  const supplierId = '00000000-0000-4000-8000-00000000000a', other = '00000000-0000-4000-8000-00000000000b';
+  const line = { productId: '00000000-0000-4000-8000-00000000000c', quantity: '1', unit: 'pack', mappingId: '00000000-0000-4000-8000-00000000000d',
+    subtotal: null, lineDiscount: null, discountEligible: null, tax: null, taxTreatment: null };
+  await openInvoice(page, { ...openRecord, draft: { ...emptyFields, supplierId, lines: [line] } });
+  const unit = page.getByRole('combobox', { name: 'Unit', exact: true });
+  await expect(unit.locator('option:checked')).toHaveText('Saved pack size');
+  await page.getByRole('combobox', { name: 'Supplier', exact: true }).selectOption(other);
+  await expect(unit).toHaveValue('');
+});
+
+test('a session that expires while pack sizes load can be renewed', async ({ page }) => {
+  const supplierId = '00000000-0000-4000-8000-00000000000a';
+  await openInvoice(page, openRecord);
+  let renewed = false;
+  await page.route('**/unit-mappings**', async route => {
+    renewed = route.request().headers().authorization === 'Bearer second-session';
+    await route.fulfill(renewed ? { json: { items: [], nextCursor: null } } : { status: 401, json: { code: 'invalid_session' } });
+  });
+  await page.getByRole('combobox', { name: 'Supplier', exact: true }).selectOption(supplierId);
+  const renew = page.getByRole('form', { name: 'Session expired' });
+  await renew.getByLabel('Synthetic session token').fill('second-session');
+  await renew.getByRole('button', { name: 'Reconnect' }).click();
+  await expect(renew).toBeHidden();
+  expect(renewed).toBe(true);
+  await expect(page.getByRole('combobox', { name: 'Supplier', exact: true })).toHaveValue(supplierId);
+});

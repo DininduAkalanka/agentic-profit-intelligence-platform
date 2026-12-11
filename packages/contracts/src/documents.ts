@@ -57,6 +57,12 @@ export const openapi = {
       get: protectedOperation('listProducts','ProductPage','200',[tenantParam,afterParam]),
       post: protectedOperation('createProduct','ProductResult','201',[tenantParam],'ProductCreate'),
     },
+    '/api/v1/tenants/{tenantId}/unit-mappings': {
+      get: { ...protectedOperation('listPackSizes','PackSizePage','200',[tenantParam,afterParam,{ ...afterParam, name: 'supplierId' }]),
+        description: 'The latest version of each pack size.' },
+      post: { ...protectedOperation('createPackSize','PackSize','201',[tenantParam],'PackSizeCreate'),
+        description: 'Reviewer. Repeating the supplier, product and label with another amount adds a version. The amount is in the product base unit.' },
+    },
     '/api/v1/tenants/{tenantId}/exports/invoices': { get: {
       operationId: 'exportApprovedInvoices', 'x-implementation-status': 'implemented', security: [{ bearerAuth: [] }],
       description: 'Owner/admin. One audited page of active approved revisions ordered by document ID. Each request reads a fresh snapshot.',

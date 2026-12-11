@@ -380,6 +380,8 @@ The authoritative machine-readable contract is [`packages/contracts/v1/openapi.j
 | GET | `/tenants/{tenantId}/members` | List members | Implemented |
 | PATCH | `/tenants/{tenantId}/members/{memberId}` | Change membership | Implemented |
 | GET | `/tenants/{tenantId}/suppliers` | List suppliers | Implemented |
+| GET | `/tenants/{tenantId}/unit-mappings` | List current pack sizes | Implemented |
+| POST | `/tenants/{tenantId}/unit-mappings` | Add or correct a pack size | Implemented |
 | POST | `/tenants/{tenantId}/documents` | Create manual review draft | Implemented for synthetic local review |
 | GET | `/tenants/{tenantId}/exports/invoices` | Download a page of approved invoices | Implemented for local owners and admins |
 
@@ -582,6 +584,10 @@ T01–T04 cover the local synthetic application. External release requires separ
 ### Supplier and product names
 
 Each supplier and product name can appear once in a workspace, ignoring case, spacing, full-width forms and invisible characters. A repeat returns 409. The database enforces this so that the duplicate-invoice check sees one supplier record. If an existing local database holds repeated names, its migration stops and leaves the data unchanged. Rename the repeats as the database owner, run `prisma migrate resolve --rolled-back 202612110002_unique_catalog_names`, then deploy again.
+
+### Pack sizes
+
+A reviewer can record how much one pack of a supplier's product holds, such as a 10 kg bag, and where that size is stated. Open "Suppliers and products", add the pack size, then choose it as the unit on an invoice line. Sizes are never edited: saving the same pack name with another amount adds a version. Approved invoices keep the version they used.
 
 ### Export approved invoices
 

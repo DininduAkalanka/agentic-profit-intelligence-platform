@@ -2,13 +2,14 @@ import type { FastifyReply } from 'fastify';
 import type { z } from 'zod';
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import { manualRequestSchema } from '@profitguard/contracts';
-import { amendment, decision, draftSave, exportPagination, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
+import { amendment, decision, draftSave, exportPagination, packCreate, packPagination, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
 import { id } from '@profitguard/contracts/tenancy';
 import { failure, TENANCY, TenantAccess } from '../tenancy/access.js';
 import { Actor, SessionGuard } from '../tenancy/guard.js';
 import type { Identity } from '../tenancy/session.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { exportInvoices } from './export.js';
+import { createPack, listPacks } from './packs.js';
 import { amendInvoice, createDocument, decideDocument, listDocuments, readDocument, requireReviewer, saveDocument } from './review.js';
 
 function parse<T>(schema: z.ZodType<T>, value: unknown) {
@@ -126,6 +127,20 @@ export class ManualInvoiceController {
         orderBy: { id: 'asc' }, take: 101, select: { id: true, name: true, baseUnit: true } });
       return { items: products.slice(0, 100), nextCursor: products.length > 100 ? products[99]!.id : null };
     });
+  }
+
+  @Get('unit-mappings')
+  packs(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Query() query: unknown) {
+    const scope = tenantId(tenant);
+    const { after, supplierId } = parse(packPagination, query);
+    return this.access.transact(actor, scope, tx => listPacks(tx, scope, supplierId, after));
+  }
+
+  @Post('unit-mappings')
+  addPack(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Body() input: unknown) {
+    const scope = tenantId(tenant);
+    const data = parse(packCreate, input);
+    return this.access.transact(actor, scope, tx => createPack(tx, data));
   }
 
   @Post('products')

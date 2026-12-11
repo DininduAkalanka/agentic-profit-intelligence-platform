@@ -1,16 +1,12 @@
 'use client';
 
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { baseUnits, emptyDraft, states, validationMessages, type Currency, type Draft, type DraftLine, type Invoice, type Product, type Supplier } from './api';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { baseUnits, byName, emptyDraft, states, validationMessages, type Currency, type Draft, type DraftLine, type Invoice, type Pack, type Product, type Supplier } from './api';
 
 const blankLine: DraftLine = {
   productId: null, quantity: null, unit: null, mappingId: null, subtotal: null,
   lineDiscount: null, discountEligible: null, tax: null, taxTreatment: null,
 };
-
-function byName<T extends { name: string }>(items: T[]) {
-  return [...items].sort((a, b) => a.name.localeCompare(b.name));
-}
 
 function field(value: string) {
   return value.trim() === '' ? null : value;
@@ -31,11 +27,18 @@ function Amount({ label, value, onChange, quantity }: {
   );
 }
 
-function LineFields({ value, products, onChange }: { value: DraftLine; products: Product[]; onChange: (line: DraftLine) => void }) {
+// A pack size belongs to one supplier and product, so it cannot follow a change of either.
+function withoutPack<T extends DraftLine>(line: T): T {
+  return { ...line, unit: line.unit === 'pack' ? null : line.unit, mappingId: null };
+}
+
+function LineFields({ value, products, packs, onChange }: { value: DraftLine; products: Product[]; packs: Pack[]; onChange: (line: DraftLine) => void }) {
+  const choices = packs.filter(pack => pack.productId === value.productId);
+  const baseUnit = products.find(product => product.id === value.productId)?.baseUnit;
   return (
     <div className="invoice-grid">
       <Field label="Product">
-        <select value={value.productId ?? ''} onChange={event => onChange({ ...value, productId: field(event.target.value), mappingId: null })}>
+        <select value={value.productId ?? ''} onChange={event => onChange({ ...withoutPack(value), productId: field(event.target.value) })}>
           <option value="">Choose a product</option>
           {value.productId && !products.some(product => product.id === value.productId) &&
             <option value={value.productId}>Current product</option>}
@@ -44,10 +47,15 @@ function LineFields({ value, products, onChange }: { value: DraftLine; products:
       </Field>
       <Amount label="Quantity" quantity value={value.quantity} onChange={quantity => onChange({ ...value, quantity })} />
       <Field label="Unit">
-        <select value={value.unit ?? ''} onChange={event => onChange({ ...value, unit: (event.target.value || null) as DraftLine['unit'], mappingId: null })}>
+        <select value={(value.unit === 'pack' ? value.mappingId : value.unit) ?? ''} onChange={event => {
+          const pack = choices.find(choice => choice.id === event.target.value);
+          onChange({ ...value, unit: pack ? 'pack' : (event.target.value || null) as DraftLine['unit'], mappingId: pack?.id ?? null });
+        }}>
           <option value="">Choose a unit</option>
           {baseUnits.map(unit => <option key={unit}>{unit}</option>)}
-          {value.unit === 'pack' && <option value="pack" disabled>Pack (current approved mapping)</option>}
+          {choices.map(pack => <option value={pack.id} key={pack.id}>{pack.label} ({pack.baseUnitsPerPack}{baseUnit ? ' ' + baseUnit : ''})</option>)}
+          {value.unit === 'pack' && value.mappingId && !choices.some(pack => pack.id === value.mappingId) &&
+            <option value={value.mappingId} disabled>Saved pack size</option>}
         </select>
       </Field>
       <Amount label="Subtotal before discounts and tax" value={value.subtotal} onChange={subtotal => onChange({ ...value, subtotal })} />
@@ -69,12 +77,15 @@ function LineFields({ value, products, onChange }: { value: DraftLine; products:
   );
 }
 
-export function DraftEditor({ invoice, suppliers, products, editable, busy, dirty, onDirty, onDiscard, onSave }: {
-  invoice: Invoice; suppliers: Supplier[]; products: Product[]; editable: boolean; busy: boolean; dirty: boolean;
+export function DraftEditor({ invoice, suppliers, products, packs, editable, busy, dirty, onDirty, onDiscard, onSave, onSupplier }: {
+  invoice: Invoice; suppliers: Supplier[]; products: Product[]; packs: Pack[]; editable: boolean; busy: boolean; dirty: boolean;
   onDirty: () => void; onDiscard: () => void; onSave: (draft: Draft) => void;
+  onSupplier: (supplierId: string | null) => void;
 }) {
   const [draft, setDraft] = useState(invoice.draft ?? emptyDraft);
   const [lines, setLines] = useState(() => draft.lines.map((line, index) => ({ key: String(index), ...line })));
+
+  useEffect(() => { onSupplier(draft.supplierId); }, [draft.supplierId, onSupplier]);
 
   function change<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft(previous => ({ ...previous, [key]: value }));
@@ -108,7 +119,10 @@ export function DraftEditor({ invoice, suppliers, products, editable, busy, dirt
         <legend className="sr-only">Invoice details</legend>
         <div className="invoice-grid">
           <Field label="Supplier">
-            <select value={draft.supplierId ?? ''} disabled={invoice.approvedRevision !== null} onChange={event => change('supplierId', field(event.target.value))}>
+            <select value={draft.supplierId ?? ''} disabled={invoice.approvedRevision !== null} onChange={event => {
+              change('supplierId', field(event.target.value));
+              setLines(lines.map(withoutPack));
+            }}>
               <option value="">Choose a supplier</option>
               {draft.supplierId && !suppliers.some(supplier => supplier.id === draft.supplierId) &&
                 <option value={draft.supplierId}>Current supplier</option>}
@@ -145,7 +159,7 @@ export function DraftEditor({ invoice, suppliers, products, editable, busy, dirt
           {lines.map(({ key, ...line }, index) => (
             <fieldset className="invoice-line" key={key}>
               <legend>Line {index + 1}</legend>
-              <LineFields value={line} products={products} onChange={value => {
+              <LineFields value={line} products={products} packs={packs} onChange={value => {
                 setLines(lines.map(item => item.key === key ? { key, ...value } : item));
                 onDirty();
               }} />

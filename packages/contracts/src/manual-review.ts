@@ -40,11 +40,17 @@ export const supplierCreate = z.strictObject({ name });
 export const productCreate = z.strictObject({ name, baseUnit });
 export const productResult = productCreate.extend({ id });
 export const productPage = z.strictObject({ items: z.array(productResult).max(100), nextCursor: id.nullable() });
+export const packCreate = z.strictObject({ supplierId: canonicalId, productId: canonicalId, label: name,
+  baseUnitsPerPack: decimalText.regex(/[1-9]/), evidence: reason });
+export const packResult = packCreate.omit({ evidence: true }).extend({ id, version: revision });
+export const packPage = z.strictObject({ items: z.array(packResult).max(100), nextCursor: id.nullable() });
+export const packPagination = pagination.extend({ supplierId: canonicalId.optional() });
 export const reviewPagination = pagination;
 export const exportPagination = pagination.extend({ limit: z.string().regex(/^(?:100|[1-9][0-9]?)$/).optional() });
 export const reviewSchemas = { DraftSave: draftSave, InvoiceDecision: decision, InvoiceAmendment: amendment,
   ManualRecord: manualRecord, ManualPage: manualPage, SupplierCreate: supplierCreate,
   SupplierResult: supplierCreate.extend({ id }),
-  ProductCreate: productCreate, ProductResult: productResult, ProductPage: productPage };
+  ProductCreate: productCreate, ProductResult: productResult, ProductPage: productPage,
+  PackSizeCreate: packCreate, PackSize: packResult, PackSizePage: packPage };
 export type Draft = z.infer<typeof draftInput>;
 export type ManualRecord = z.infer<typeof manualRecord>;

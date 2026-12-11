@@ -119,6 +119,8 @@ model UnitMapping {
   approvedBy       String        @map("approved_by") @db.Uuid
   baseUnitsPerPack Decimal       @map("base_units_per_pack") @db.Decimal(20, 6)
   version          Int
+  label            String        @default("Pack") @db.VarChar(120)
+  evidence         String?       @db.VarChar(500)
   supplier         Supplier      @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict)
   product          Product       @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
   lines            InvoiceLine[]

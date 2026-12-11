@@ -5,6 +5,8 @@ export type BaseUnit = typeof baseUnits[number];
 export type Workspace = { id: string; name: string; role: Role };
 export type Supplier = { id: string; name: string };
 export type Product = { id: string; name: string; baseUnit: BaseUnit };
+export type Pack = { id: string; supplierId: string; productId: string; label: string; baseUnitsPerPack: string; version: number };
+export type PackInput = Omit<Pack, 'id' | 'version'> & { evidence: string };
 export type Page<T> = { items: T[]; nextCursor: string | null };
 
 export type DraftLine = {
@@ -30,6 +32,10 @@ export type Draft = {
   total: string | null;
   lines: DraftLine[];
 };
+
+export function byName<T extends { name: string }>(items: T[]) {
+  return [...items].sort((a, b) => a.name.localeCompare(b.name));
+}
 
 export const emptyDraft: Draft = {
   supplierId: null, invoiceNumber: null, date: null, currency: null, freightBasis: null,
@@ -76,6 +82,7 @@ export function message(error: unknown) {
       if (error.code === 'duplicate_invoice') return 'An approved invoice already has this supplier, reference and total.';
       if (error.code === 'duplicate_supplier') return 'A supplier with this name already exists. Choose it from the supplier list.';
       if (error.code === 'duplicate_product') return 'A product with this name already exists. Choose it from the product list.';
+      if (error.code === 'pack_unchanged') return 'This pack size is already saved. Choose it on the invoice line.';
       return 'The request conflicts with a saved change. Reload the latest revision before editing again.';
     case 413: return 'The draft exceeds the allowed request size.';
     case 400: case 415: case 422: return validationMessages[error.code ?? ''] ?? 'Review the saved fields and totals before trying again.';
@@ -137,10 +144,10 @@ export const validationMessages: Record<string, string> = {
   unknown_quantity: 'Enter each quantity and its unit.',
   supplier_unavailable: 'Choose an available supplier.',
   product_unavailable: 'Choose an available product for each line.',
-  mapping_unavailable: 'The saved pack mapping is unavailable. Choose a compatible direct unit.',
+  mapping_unavailable: 'The saved pack mapping is unavailable. Choose the unit again.',
   approved_supplier_locked: 'The supplier is fixed for an approved invoice and its amendments.',
   incompatible_unit: 'Choose units compatible with each product’s base unit.',
-  unknown_pack: 'A pack size is not set up for this product. Choose a direct unit.',
+  unknown_pack: 'Choose a saved pack size or a direct unit on every line.',
   unexpected_pack_mapping: 'A line uses a pack size with a direct unit. Choose the unit again.',
   duplicate_line_id: 'Two lines conflict. Remove one, add it again and save.',
   invalid_request: 'A field is not in the accepted format. Check the numbers, date and text.',

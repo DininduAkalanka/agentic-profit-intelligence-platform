@@ -482,3 +482,58 @@ it('refuses an approval recorded under another member and a cost that its amount
     await client.end();
   }
 });
+
+it('lets reviewers set pack sizes that members read and approvals keep', async () => {
+  const path = route('/unit-mappings');
+  const draft = await purchase('PACK-1');
+  const { supplierId } = draft, productId = draft.lines[0]!.productId;
+  const body = { supplierId, productId, label: 'Synthetic bag', baseUnitsPerPack: '10000', evidence: 'Stated on the source invoice' };
+  status(await request('POST', path, undefined, body), 401);
+  status(await request('POST', path, viewer, body), 403);
+  status(await request('POST', path, foreignOwner, body), 404);
+  status(await request('POST', route('/unit-mappings', foreignTenant), foreignOwner, body), 404);
+  status(await request('POST', path, reviewer, { ...body, productId: randomUUID() }), 404);
+  for (const bad of [{ baseUnitsPerPack: '0' }, { baseUnitsPerPack: '0.000000' }, { baseUnitsPerPack: '-1' }, { baseUnitsPerPack: 10 },
+    { baseUnitsPerPack: 'NaN' }, { baseUnitsPerPack: '1.0000001' }, { label: ' ' }, { evidence: '' }, { approvedBy: randomUUID() }]) {
+    status(await request('POST', path, reviewer, { ...body, ...bad }), 422);
+  }
+  const first = status(await request('POST', path, reviewer, body), 201).json<{ id: string }>();
+  expect(first).toEqual({ id: expect.any(String), supplierId, productId, label: 'Synthetic bag', baseUnitsPerPack: '10000', version: 1 });
+  const repeat = status(await request('POST', path, reviewer, { ...body, label: ' synthetic  BAG', baseUnitsPerPack: '10000.0' }), 409);
+  expect(repeat.json().code).toBe('pack_unchanged');
+  const other = status(await request('POST', path, reviewer, { ...body, label: 'Small bag', baseUnitsPerPack: '0.5' }), 201).json();
+  expect(other).toMatchObject({ version: 1, baseUnitsPerPack: '0.5' });
+
+  const documentId = await startDraft();
+  const pack = { ...draft, lines: [{ ...draft.lines[0]!, unit: 'pack', quantity: '3', mappingId: first.id }] };
+  status(await request('PUT', documentPath(documentId) + '/draft', reviewer, { expectedRevision: 1, draft: pack }), 200);
+  status(await request('POST', documentPath(documentId) + '/approve', reviewer, { expectedRevision: 2, reason: 'Checked pack' }, randomUUID()), 200);
+
+  const corrected = status(await request('POST', path, reviewer, { ...body, baseUnitsPerPack: '9000' }), 201).json<{ id: string; version: number }>();
+  expect(corrected.version).toBe(2);
+  const { items } = status(await request('GET', path + '?supplierId=' + supplierId, viewer), 200).json<{ items: { id: string }[] }>();
+  expect(items.map(item => item.id).sort()).toEqual([corrected.id, other.id].sort());
+  expect(items.find(item => item.id === corrected.id)).toEqual(corrected);
+  status(await request('GET', path, foreignOwner), 404);
+  expect(status(await request('GET', route('/unit-mappings?supplierId=' + supplierId, foreignTenant), foreignOwner), 200).json())
+    .toEqual({ items: [], nextCursor: null });
+  const { rows } = await fixture.query(`SELECT l.mapping_id, l.base_quantity::text, m.evidence, m.approved_by = r.approved_by AS own FROM invoice_lines l
+    JOIN invoice_revisions r ON r.id=l.revision_id JOIN unit_mappings m ON m.id=l.mapping_id WHERE r.invoice_id=$1`, [documentId]);
+  expect(rows).toEqual([{ mapping_id: first.id, base_quantity: '30000.000000', evidence: body.evidence, own: true }]);
+  const { rows: events } = await fixture.query("SELECT actor_subject, details FROM audit_events WHERE target_id=$1 AND action='pack_size_approved'", [corrected.id]);
+  expect(events).toEqual([{ actor_subject: reviewerSubject, details: { label: body.label, baseUnitsPerPack: '9000', version: 2, evidence: body.evidence } }]);
+});
+
+it('gives competing pack size corrections separate versions and takes no direct writes', async () => {
+  const draft = await purchase('PACK-RACE');
+  const body = { supplierId: draft.supplierId, productId: draft.lines[0]!.productId, label: 'Case', evidence: 'Synthetic source' };
+  const saved = await Promise.all(['1', '2', '3', '4'].map(baseUnitsPerPack => request('POST', route('/unit-mappings'), reviewer, { ...body, baseUnitsPerPack })));
+  expect(saved.map(response => response.statusCode)).toEqual([201, 201, 201, 201]);
+  expect(saved.map(response => response.json<{ version: number }>().version).sort()).toEqual([1, 2, 3, 4]);
+  const { items } = status(await request('GET', route('/unit-mappings?supplierId=' + draft.supplierId), reviewer), 200).json();
+  expect(items).toHaveLength(1);
+  expect(items[0].version).toBe(4);
+  const { rows } = await fixture.query(`SELECT has_table_privilege('profitguard_app','unit_mappings','INSERT') AS add,
+    has_table_privilege('profitguard_app','unit_mappings','UPDATE') AS edit`);
+  expect(rows).toEqual([{ add: false, edit: false }]);
+});
