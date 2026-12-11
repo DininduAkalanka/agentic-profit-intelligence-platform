@@ -42,7 +42,9 @@ jobs:
       - name: Build
         run: pnpm build
       - name: Install Chromium
-        run: pnpm exec playwright install --with-deps --only-shell chromium
+        # The runner image already has the system libraries. Adding --with-deps would run apt-get update,
+        # which fails whenever any package source on the runner is down.
+        run: pnpm exec playwright install --only-shell chromium
       - name: Browser tests
         run: pnpm test:e2e
       - name: PostgreSQL integration and live browser tests
