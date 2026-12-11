@@ -5,7 +5,7 @@ export type Identity = { issuer: string; subject: string; verifiedEmail: string 
 export function sessionVerifier(issuer: string, audience: string, jwks: JSONWebKeySet) {
   if (!issuer || !audience || !jwks.keys.length || jwks.keys.some(key =>
     key.kty !== 'EC' || key.crv !== 'P-256' || 'd' in key || !key.x || !key.y)) {
-    throw new Error('Invalid public session verification settings');
+    throw Object.assign(new Error('Invalid public session verification settings'), { code: 'invalid_session_settings' });
   }
   const keys = createLocalJWKSet(jwks);
   return async (authorization?: string): Promise<Identity> => {

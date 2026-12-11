@@ -1,11 +1,13 @@
 import { z } from 'zod';
 
 export const id = z.uuid();
-const name = z.string().trim().min(1).max(120);
+// PostgreSQL text and jsonb reject NUL and unpaired surrogates.
+export const printable = /^[^\p{Cc}\p{Cs}]+$/u;
+const name = z.string().trim().min(1).max(120).regex(printable);
 const role = z.enum(['owner','admin','reviewer','viewer']);
 const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const pagination = z.strictObject({ after: id.optional() });
-export const workspaceInput = z.strictObject({ name, timezone: z.string().min(1).max(64), currency: z.enum(['USD','LKR']) });
+export const workspaceInput = z.strictObject({ name, timezone: z.string().min(1).max(64).regex(printable), currency: z.enum(['USD','LKR']) });
 export const inviteInput = z.strictObject({ email: z.email().max(254), role: z.enum(['admin','reviewer','viewer']) });
 export const acceptInput = z.strictObject({ token });
 export const memberChange = z.strictObject({ role, active: z.boolean() });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { comparisonResultSchema, healthSchema, invoiceSchema, manualDraftSchema, manualRequestSchema, mockSchema } from './schemas.ts';
+import { comparisonResultSchema, healthSchema, invoiceSchema, manualDraftSchema, manualRequestSchema, mockSchema, readinessSchema } from './schemas.ts';
 
 import { tenantSchemas } from './tenancy.ts';
 import { reviewSchemas } from './manual-review.ts';
@@ -15,9 +15,11 @@ const problem = z.strictObject({
 const error = (description: string) => ({
   description, content: { 'application/problem+json': { schema: ref('Problem') } },
 });
+const bodyErrors = { '400': error('Malformed JSON'), '413': error('Request body too large'), '415': error('Unsupported content type') };
+const serverError = { '500': error('Unexpected fault. Retrying will not help') };
 const schemas = {
   ...Object.fromEntries(Object.entries(operations).map(([name, schema]) => [name,json(schema)])),
-  Health: json(healthSchema), ManualRequest: json(manualRequestSchema),
+  Health: json(healthSchema), Readiness: json(readinessSchema), ManualRequest: json(manualRequestSchema),
   InitialManualDraft: json(manualDraftSchema), Problem: json(problem),
 };
 const tenantParam = { in: 'path', name: 'tenantId', required: true, schema: { type: 'string', format: 'uuid' } };
@@ -32,7 +34,7 @@ function protectedOperation(operationId: string, output: keyof typeof operations
     ...(input ? { requestBody: { required: true, content: body(input) } } : {}),
     responses: { [status]: { description: 'Success', content: body(output) }, '401': error('Verified session required'),
       '403': error('Role denied'), '404': error('Resource unavailable'), '409': error('Conflicting state, revision, or request'),
-      '422': error('Invalid request'), '503': error('Dependency unavailable') } };
+      '422': error('Invalid request'), ...(input ? bodyErrors : {}), ...serverError, '503': error('Dependency unavailable') } };
 }
 export const openapi = {
   openapi: '3.1.1', info: { title: 'ProfitGuard local API', version: '1.0.0' },
@@ -64,12 +66,17 @@ export const openapi = {
           headers: { 'X-Next-Cursor': { description: 'Present when another page is available. Supply as after.', schema: { type: 'string', format: 'uuid' } } },
           content: { 'text/csv': { schema: { type: 'string' } } } },
         '401': error('Verified session required'), '403': error('Owner or admin required'), '404': error('Workspace unavailable'),
-        '422': error('Invalid page request'), '503': error('Dependency unavailable'),
+        '422': error('Invalid page request'), ...serverError, '503': error('Dependency unavailable'),
       },
     } },
     '/api/v1/health': { get: {
       operationId: 'getHealth', 'x-implementation-status': 'implemented',
       responses: { '200': { description: 'Process is live', content: body('Health') } },
+    } },
+    '/api/v1/health/ready': { get: {
+      operationId: 'getReadiness', 'x-implementation-status': 'implemented',
+      description: 'Checks that the API can reach its database with the restricted role. Results are shared for up to one second.',
+      responses: { '200': { description: 'Ready for tenant requests', content: body('Readiness') }, '503': error('Database unavailable or not configured') },
     } },
     '/api/v1/tenants/{tenantId}/documents': {
       get: protectedOperation('listManualDocuments','ManualPage','200',[tenantParam,afterParam]),
@@ -84,7 +91,7 @@ export const openapi = {
         '200': { description: 'Same authorized key and payload replay the original document ID and first revision', content: body('InitialManualDraft') },
         '401': error('Verified session required'), '403': error('Reviewer role required'),
         '404': error('Workspace unavailable'), '409': error('Key already used with a different payload'),
-        '422': error('Invalid draft request'), '503': error('Dependency unavailable'),
+        '422': error('Invalid draft request'), ...bodyErrors, ...serverError, '503': error('Dependency unavailable'),
       },
     } },
     '/api/v1/tenants/{tenantId}/documents/{id}/draft': {

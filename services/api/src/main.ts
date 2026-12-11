@@ -1,5 +1,5 @@
 import { createApp } from './app.js';
-
+import { describe, logEvent } from './common/log.js';
 import { settingsFromEnv } from './tenancy/access.js';
 
 async function main() {
@@ -9,7 +9,7 @@ async function main() {
   await app.listen(3001, host);
 }
 
-main().catch(() => {
-  console.error('Unable to start the local API.');
+main().catch((error: unknown) => {
+  logEvent('startup_failed', describe(error));
   process.exitCode = 1;
 });

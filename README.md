@@ -370,6 +370,7 @@ The authoritative machine-readable contract is [`packages/contracts/v1/openapi.j
 | Method | Path (relative to `/api/v1`) | Purpose | Status |
 | --- | --- | --- | --- |
 | GET | `/health` | Process liveness | Implemented |
+| GET | `/health/ready` | Database readiness: 200 when ready, otherwise 503 | Implemented |
 | GET | `/tenants` | List accessible workspaces | Implemented |
 | POST | `/tenants` | Create workspace | Implemented |
 | POST | `/tenants/{tenantId}/invitations` | Create invitation | Implemented |
@@ -382,7 +383,9 @@ The authoritative machine-readable contract is [`packages/contracts/v1/openapi.j
 | POST | `/tenants/{tenantId}/documents` | Create manual review draft | Implemented for synthetic local review |
 | GET | `/tenants/{tenantId}/exports/invoices` | Download a page of approved invoices | Implemented for local owners and admins |
 
-Authenticated operations use bearer tokens. Read operations with pagination and error responses are defined by OpenAPI. Draft creation and review decisions use an `Idempotency-Key`. Editing requires the expected revision. The versioned OpenAPI document lists the decision and amendment routes. Health is liveness, not proof that the database or AI dependencies are ready.
+Authenticated operations use bearer tokens. Read operations with pagination and error responses are defined by OpenAPI. Draft creation and review decisions use an `Idempotency-Key`. Editing requires the expected revision. The versioned OpenAPI document lists the decision and amendment routes. `/health` is liveness only. `/health/ready` also checks the database, so it returns 503 in the base demo, which has none. Neither covers AI dependencies.
+
+Errors use `application/problem+json` with a `traceId`. For a 5xx error, search the API log for that ID: `docker compose logs api`. Each log line is JSON metadata (status, code, method, route, error class and error code) and never includes tokens, request bodies, invoice contents or SQL.
 
 ## Getting started
 
@@ -405,6 +408,7 @@ docker compose up --build --detach --wait
 | --- | --- |
 | Invoice review | <http://127.0.0.1:3000/> |
 | API liveness | <http://127.0.0.1:3001/api/v1/health> |
+| API readiness | <http://127.0.0.1:3001/api/v1/health/ready> |
 
 ```bash
 docker compose ps

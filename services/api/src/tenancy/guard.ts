@@ -1,6 +1,6 @@
-import { Catch, createParamDecorator, Inject, Injectable, type ArgumentsHost, type CanActivate, type ExceptionFilter, type ExecutionContext } from '@nestjs/common';
-import type { FastifyReply, FastifyRequest } from 'fastify';
-import { AccessFailure, TENANCY, TenantAccess } from './access.js';
+import { createParamDecorator, Inject, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
+import type { FastifyRequest } from 'fastify';
+import { TENANCY, TenantAccess } from './access.js';
 import type { Identity } from './session.js';
 
 const verified = Symbol('verifiedIdentity');
@@ -16,10 +16,3 @@ export class SessionGuard implements CanActivate {
 }
 export const Actor = createParamDecorator((_data: unknown, context: ExecutionContext): Identity =>
   context.switchToHttp().getRequest<SessionRequest>()[verified]);
-
-@Catch(AccessFailure)
-export class ProblemFilter implements ExceptionFilter {
-  catch(error: AccessFailure, host: ArgumentsHost) {
-    host.switchToHttp().getResponse<FastifyReply>().code(error.getStatus()).type('application/problem+json').send(error.getResponse());
-  }
-}
