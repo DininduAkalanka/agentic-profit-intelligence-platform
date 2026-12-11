@@ -1,9 +1,9 @@
 'use client';
 
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { DraftEditor } from './draft-editor';
 import {
-  ApiFailure, api, baseUnits, documentPath, message, nextPage, states, tenantPath,
+  ApiFailure, api, baseUnits, documentPath, message, nextPage, statusLabel, tenantPath,
   type BaseUnit, type Currency, type Draft, type Invoice, type Page, type Product, type Summary, type Supplier, type Workspace,
 } from './api';
 
@@ -76,12 +76,16 @@ function WorkspaceForm({ disabled, submit }: { disabled: boolean; submit: (name:
 export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initialDocumentId?: string | undefined; initialTenantId?: string | undefined }) {
   const token = useRef('');
   const loginToken = useRef<HTMLInputElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
+  const renewToken = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const reasonInput = useRef<HTMLTextAreaElement>(null);
   const running = useRef(false);
   const createKey = useRef<{ tenantId: string; key: string } | null>(null);
   const reviewKey = useRef<{ request: string; key: string } | null>(null);
   const [connected, setConnected] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [showRejected, setShowRejected] = useState(false);
   const [workspaces, setWorkspaces] = useState<Page<Workspace>>(emptyPage);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [catalog, setCatalog] = useState<Catalog>({ suppliers: emptyPage, products: emptyPage });
@@ -98,6 +102,19 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
   const [reviewError, setReviewError] = useState('');
   const canReview = workspace !== null && workspace.role !== 'viewer';
 
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  // On a phone, both appear above the part of the form in view.
+  useEffect(() => {
+    if (expired) renewToken.current?.focus();
+    else if (error) alert.current?.scrollIntoView({ block: 'center' });
+  }, [expired, error]);
+
   async function run(work: () => Promise<void>, handleError?: (error: unknown) => void) {
     if (running.current) return false;
     running.current = true;
@@ -108,6 +125,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       await work();
       return true;
     } catch (caught) {
+      if (token.current && caught instanceof ApiFailure && caught.status === 401) setExpired(true);
       if (handleError) handleError(caught);
       else setError(message(caught));
       return false;
@@ -119,12 +137,13 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
 
   function saveRecord(record: Invoice) {
     setInvoice(record);
+    setShowRejected(false);
     setDirty(false);
     setStale(false);
     setEditEpoch(value => value + 1);
     const summary = {
       documentId: record.documentId, revision: record.revision, state: record.state,
-      approvedRevision: record.approvedRevision, invoiceNumber: record.draft?.invoiceNumber ?? null,
+      approvedRevision: record.approvedRevision, invoiceNumber: record.invoiceNumber,
     };
     setDocuments(previous => ({
       ...previous,
@@ -168,8 +187,22 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     if (!success && token.current === '' && loginToken.current) loginToken.current.value = '';
   }
 
+  function reconnect(event: FormEvent) {
+    event.preventDefault();
+    const credential = renewToken.current?.value.trim();
+    if (!credential) return;
+    void run(async () => {
+      // Check the new session against the open workspace before it replaces the old one.
+      await api<unknown>(credential, workspace && canReview ? tenantPath(workspace.id) + '/documents' : '/tenants');
+      token.current = credential;
+      setExpired(false);
+      setNotice(dirty ? 'Reconnected. Your unsaved changes are still here.' : 'Reconnected.');
+    });
+  }
+
   function disconnect() {
     token.current = '';
+    setExpired(false);
     createKey.current = null;
     reviewKey.current = null;
     setConnected(false);
@@ -282,6 +315,9 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
         setStale(true);
         closeReview();
         setError(message(caught));
+      } else if (caught instanceof ApiFailure && caught.status === 401) {
+        closeReview();
+        setError(message(caught));
       } else {
         setReviewError(message(caught));
       }
@@ -292,11 +328,15 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
   const editable = canReview && invoice?.state === 'needs_review';
   const prepareApproval = editable && invoice.draft?.total != null && invoice.validation.reason === null && !dirty && !stale;
   const inhibited = busy || dirty;
+  const amendmentRejected = invoice?.state === 'rejected' && invoice.approvedRevision !== null && invoice.approvedDraft !== null;
+  const shown: Invoice | null = invoice && amendmentRejected && !showRejected
+    ? { ...invoice, revision: invoice.approvedRevision!, state: 'approved', draft: invoice.approvedDraft, validation: { reason: null, difference: null } }
+    : invoice;
 
   return (
     <div className="invoice-interface">
       {activityStatus(busy, notice)}
-      {error && <p role="alert" className="invoice-alert">{error}</p>}
+      {error && <p ref={alert} role="alert" className="invoice-alert">{error}</p>}
       {!connected ? (
         <form className="invoice-card invoice-connect" onSubmit={connect}>
           <h2>Connect to your local workspace</h2>
@@ -308,6 +348,14 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
         </form>
       ) : (
         <>
+          {expired && <form className="invoice-card invoice-connect" aria-labelledby="expired-heading" onSubmit={reconnect}>
+            <h2 id="expired-heading">Session expired</h2>
+            <p className="invoice-muted">{dirty ? 'Your unsaved changes are still on this page. ' : ''}Enter a fresh session to continue.</p>
+            <label className="invoice-field"><span>Synthetic session token</span>
+              <input ref={renewToken} type="password" autoComplete="off" spellCheck={false} required maxLength={8192} disabled={busy} />
+            </label>
+            <button type="submit" className="invoice-button invoice-primary" disabled={busy}>Reconnect</button>
+          </form>}
           <section className="invoice-card invoice-workspace" aria-label="Workspace session">
             {workspaces.items.length ? (
               <label className="invoice-field"><span>Workspace</span>
@@ -347,7 +395,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                         <button type="button" className="invoice-queue-item" disabled={inhibited}
                           aria-current={invoice?.documentId === item.documentId || undefined} onClick={() => openRecord(item.documentId)}>
                           <span>{item.invoiceNumber ?? 'Manual draft'}</span>
-                          <small>{states[item.state]} · Revision {item.revision}</small>
+                          <small>{statusLabel(item)} · Revision {item.state === 'rejected' && item.approvedRevision !== null ? item.approvedRevision : item.revision}</small>
                         </button>
                       </li>
                     ))}
@@ -393,7 +441,12 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                       <p>Reloading replaces unsaved changes with the latest saved revision.</p>
                       <button type="button" className="invoice-button" disabled={busy} onClick={() => openRecord(invoice.documentId)}>Reload latest revision</button>
                     </div>}
-                    <DraftEditor invoice={invoice} key={`${invoice.documentId}:${editEpoch}`} suppliers={catalog.suppliers.items}
+                    {amendmentRejected && <div className="invoice-card invoice-conflict">
+                      <p>Amendment revision {invoice.revision} was rejected. The approved invoice, revision {invoice.approvedRevision}, is still in effect.</p>
+                      <button type="button" className="invoice-button" disabled={busy} onClick={() => setShowRejected(value => !value)}>
+                        {showRejected ? 'Show approved invoice' : 'Show rejected amendment'}</button>
+                    </div>}
+                    <DraftEditor invoice={shown!} key={`${invoice.documentId}:${editEpoch}:${showRejected}`} suppliers={catalog.suppliers.items}
                       products={catalog.products.items} editable={editable} busy={busy || stale} dirty={dirty}
                       onDirty={() => setDirty(true)} onSave={updateDraft}
                       onDiscard={() => { setDirty(false); setEditEpoch(value => value + 1); }} />

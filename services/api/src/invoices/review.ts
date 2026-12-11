@@ -69,7 +69,10 @@ function publicState(doc: ManualDocument) {
 async function record(tx: Tx, doc: ManualDocument): Promise<ManualRecord> {
   const { snapshot, draft } = await readDraft(tx, doc);
   const { reason, difference } = await evaluateDraft(tx, doc.tenantId, snapshot.id, draft);
-  return { ...publicState(doc), draft, validation: { reason, difference } };
+  const approvedDraft = doc.approvedRevision !== null && doc.approvedRevision !== doc.revision
+    ? (await readDraft(tx, doc, doc.approvedRevision)).draft : null;
+  const shown = doc.state === 'rejected' && approvedDraft ? { invoiceNumber: approvedDraft.invoiceNumber } : {};
+  return { ...publicState(doc), ...shown, draft, approvedDraft, validation: { reason, difference } };
 }
 
 function expectOpen(doc: ManualDocument, revision: number) {
@@ -78,9 +81,19 @@ function expectOpen(doc: ManualDocument, revision: number) {
 
 export async function listDocuments(tx: Tx, tenantId: string, after?: string) {
   await requireReviewer(tx);
-  const documents = await tx.manualDocument.findMany({ where: { tenantId, ...(after ? { id: { gt: after } } : {}) },
-    orderBy: { id: 'asc' }, take: 101 });
-  return { items: documents.slice(0, 100).map(publicState), nextCursor: documents.length > 100 ? documents[99]!.id : null };
+  const cursor = after ? await tx.manualDocument.findUnique({ where: { tenantId_id: { tenantId, id: after } } }) : null;
+  if (after && !cursor) throw failure(422, 'invalid_cursor');
+  const documents = await tx.manualDocument.findMany({
+    where: { tenantId, ...(cursor ? { OR: [{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } }] } : {}) },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 101 });
+  const page = documents.slice(0, 100);
+  // A rejected amendment leaves its earlier approval in effect, so the list shows the approved number.
+  const effective = page.flatMap(doc => doc.state === 'rejected' && doc.approvedRevision !== null
+    ? [{ documentId: doc.id, revision: doc.approvedRevision }] : []);
+  const approvals = effective.length ? await tx.manualDraft.findMany({ where: { tenantId, OR: effective } }) : [];
+  const numbers = new Map(approvals.map(row => [row.documentId, draftInput.parse(row.payload).invoiceNumber]));
+  const items = page.map(doc => ({ ...publicState(doc), invoiceNumber: numbers.get(doc.id) ?? doc.invoiceNumber }));
+  return { items, nextCursor: documents.length > 100 ? documents[99]!.id : null };
 }
 
 export function createDocument(tx: Tx, tenantId: string, key: string) {
@@ -139,7 +152,7 @@ async function approve(tx: Tx, doc: ManualDocument, reason: string) {
   const approved = await tx.manualDocument.update({ where: { id: doc.id },
     data: { state: 'approved', approvedRevision: doc.revision, approvedKey: key } });
   await audit(tx, doc.id, 'manual_approved', doc.revision, reason);
-  return { ...publicState(approved), draft, validation: { reason: null, difference: result.difference } };
+  return { ...publicState(approved), draft, approvedDraft: null, validation: { reason: null, difference: result.difference } };
 }
 
 export async function decideDocument(tx: Tx, tenantId: string, id: string, key: string, operation: 'approve' | 'reject',

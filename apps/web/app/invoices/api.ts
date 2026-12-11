@@ -44,14 +44,21 @@ export type Summary = {
   invoiceNumber: string | null;
 };
 
-export type Invoice = Omit<Summary, 'invoiceNumber'> & {
+export type Invoice = Summary & {
   draft: Draft | null;
+  approvedDraft: Draft | null;
   validation: { reason: string | null; difference: string | null };
 };
 
 export const states: Record<Summary['state'], string> = {
   needs_review: 'Needs review', approved: 'Approved', rejected: 'Rejected',
 };
+
+// An approval stays in effect while its amendment is open or after it is rejected.
+export function statusLabel(item: Summary) {
+  if (item.approvedRevision === null || item.state === 'approved') return states[item.state];
+  return item.state === 'rejected' ? 'Approved · Amendment rejected' : 'Amendment needs review';
+}
 
 export class ApiFailure extends Error {
   constructor(readonly status: number, readonly code: string | null) {
@@ -62,7 +69,7 @@ export class ApiFailure extends Error {
 export function message(error: unknown) {
   if (!(error instanceof ApiFailure)) return 'The invoice API could not be reached. Check the local stack and retry.';
   switch (error.status) {
-    case 401: return 'Your local session is invalid or expired. Disconnect and enter a fresh synthetic session.';
+    case 401: return 'Your session is invalid or expired. Enter a fresh synthetic session.';
     case 403: return 'Your workspace role does not allow this action.';
     case 404: return 'This record is unavailable in the selected workspace.';
     case 409:
@@ -71,7 +78,7 @@ export function message(error: unknown) {
       if (error.code === 'duplicate_product') return 'A product with this name already exists. Choose it from the product list.';
       return 'The request conflicts with a saved change. Reload the latest revision before editing again.';
     case 413: return 'The draft exceeds the allowed request size.';
-    case 422: return validationMessages[error.code ?? ''] ?? 'Review the saved fields and totals before trying again.';
+    case 400: case 415: case 422: return validationMessages[error.code ?? ''] ?? 'Review the saved fields and totals before trying again.';
     case 429: return 'The local API is busy. Wait a moment and retry.';
     case 500: return 'The server could not complete this action, and retrying will not help. Reload the latest revision.';
     default: return 'The invoice API is temporarily unavailable. Retry the same action.';
@@ -120,7 +127,8 @@ export const validationMessages: Record<string, string> = {
   unknown_currency: 'Choose the currency stated on the source.',
   unknown_tax: 'Enter the tax amount and tax treatment on every line.',
   invalid_invoice: 'Complete the required invoice and line fields.',
-  invalid_amount: 'Check the precision and range of the entered amounts.',
+  invalid_currency_precision: 'Use at most two decimal places for each amount.',
+  numeric_overflow: 'An amount or quantity is too large. Check it against the source.',
   unsupported_freight_basis: 'Confirm that the line prices exclude freight.',
   unknown_discount_basis: 'Mark the lines eligible for the invoice-level discount.',
   discount_exceeds_subtotal: 'A discount exceeds its eligible subtotal.',
@@ -131,6 +139,9 @@ export const validationMessages: Record<string, string> = {
   product_unavailable: 'Choose an available product for each line.',
   mapping_unavailable: 'The saved pack mapping is unavailable. Choose a compatible direct unit.',
   approved_supplier_locked: 'The supplier is fixed for an approved invoice and its amendments.',
-  missing_mapping: 'Check the product and unit for each line.',
-  incompatible_units: 'Choose units compatible with each product’s base unit.',
+  incompatible_unit: 'Choose units compatible with each product’s base unit.',
+  unknown_pack: 'A pack size is not set up for this product. Choose a direct unit.',
+  unexpected_pack_mapping: 'A line uses a pack size with a direct unit. Choose the unit again.',
+  duplicate_line_id: 'Two lines conflict. Remove one, add it again and save.',
+  invalid_request: 'A field is not in the accepted format. Check the numbers, date and text.',
 };

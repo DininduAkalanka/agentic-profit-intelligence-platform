@@ -28,6 +28,8 @@ export const manualListRow = z.strictObject({
 });
 export const manualRecord = manualListRow.extend({
   draft: draftInput.nullable(),
+  // The invoice in effect while a later revision is open or rejected. Receipts saved before this field existed lack it.
+  approvedDraft: draftInput.nullable().default(null),
   validation: z.strictObject({ reason: z.string().nullable(), difference: z.string().nullable() }),
 });
 export const manualPage = z.strictObject({ items: z.array(manualListRow).max(100), nextCursor: id.nullable() });

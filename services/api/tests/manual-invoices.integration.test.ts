@@ -364,3 +364,59 @@ it('enforces immutable draft snapshots and removes review access after membershi
   expect(status(await request('GET', path + '/draft', owner), 200).json())
     .toMatchObject({ revision: 2, state: 'needs_review', approvedRevision: null, draft });
 });
+
+it('keeps showing the active approval after its amendment is rejected', async () => {
+  const draft = await purchase('KEEP-1');
+  const documentId = await startDraft();
+  const path = documentPath(documentId);
+  const reason = 'Synthetic check';
+  status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 1, draft }), 200);
+  status(await request('POST', path + '/approve', reviewer, { expectedRevision: 2, reason }, randomUUID()), 200);
+  status(await request('POST', route('/invoices/' + documentId + '/amend'), reviewer, { expectedApprovedRevision: 2, reason }, randomUUID()), 200);
+  const changed = { ...draft, invoiceNumber: 'WRONG-1', total: '99.00' };
+  const pending = status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 3, draft: changed }), 200).json();
+  expect(pending).toMatchObject({ state: 'needs_review', invoiceNumber: 'WRONG-1', approvedDraft: { invoiceNumber: 'KEEP-1', total: '24.00' } });
+  const rejected = status(await request('POST', path + '/reject', reviewer, { expectedRevision: 4, reason }, randomUUID()), 200).json();
+  expect(rejected).toMatchObject({ state: 'rejected', revision: 4, approvedRevision: 2, invoiceNumber: 'KEEP-1',
+    draft: { invoiceNumber: 'WRONG-1', total: '99.00' }, approvedDraft: { invoiceNumber: 'KEEP-1', total: '24.00' } });
+  expect(status(await request('GET', path + '/draft', reviewer), 200).json()).toEqual(rejected);
+  const { items } = status(await request('GET', route('/documents'), reviewer), 200).json<{ items: { documentId: string }[] }>();
+  expect(items.find(item => item.documentId === documentId)).toMatchObject({ state: 'rejected', approvedRevision: 2, invoiceNumber: 'KEEP-1' });
+  expect((await fixture.query('SELECT invoice_number FROM manual_documents WHERE id=$1', [documentId])).rows).toEqual([{ invoice_number: 'WRONG-1' }]);
+});
+
+it('replays a decision saved before the active approval was part of the response', async () => {
+  const documentId = await startDraft();
+  const body = { expectedRevision: 1, reason: 'Synthetic check' };
+  const key = randomUUID();
+  status(await request('POST', documentPath(documentId) + '/reject', reviewer, body, key), 200);
+  await fixture.query("UPDATE manual_receipts SET response = response - 'approvedDraft' WHERE key=$1", [key]);
+  expect(status(await request('POST', documentPath(documentId) + '/reject', reviewer, body, key), 200).json()).toMatchObject({ state: 'rejected', approvedDraft: null });
+});
+
+it('lists invoices newest first across pages, including equal times', async () => {
+  const scope = await workspace(foreignOwner, 'Ordered workspace');
+  const client = await fixture.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`WITH added AS (INSERT INTO manual_documents(tenant_id,created_at)
+      SELECT $1, timestamptz '2026-12-01T00:00:00Z' + (n / 90) * interval '1 minute' FROM generate_series(1,205) n RETURNING id)
+      INSERT INTO manual_drafts(tenant_id,document_id,revision) SELECT $1, id, 1 FROM added`, [scope]);
+    await client.query('COMMIT');
+  } finally { client.release(); }
+  const latest = status(await request('POST', route('/documents', scope), foreignOwner, { mode: 'manual' }, randomUUID()), 201).json<{ documentId: string }>().documentId;
+  const seen: string[] = [];
+  let after: string | null = '';
+  while (after !== null) {
+    const page: { items: { documentId: string }[]; nextCursor: string | null } = status(await request('GET', route('/documents' + (after && '?after=' + after), scope), foreignOwner), 200).json();
+    seen.push(...page.items.map(item => item.documentId));
+    after = page.nextCursor;
+  }
+  const expected = (await fixture.query<{ id: string }>('SELECT id FROM manual_documents WHERE tenant_id=$1 ORDER BY created_at DESC, id DESC', [scope])).rows.map(row => row.id);
+  expect(seen[0]).toBe(latest);
+  expect(seen).toEqual(expected);
+  const own = await startDraft();
+  for (const cursor of [own, randomUUID()]) {
+    expect(status(await request('GET', route('/documents?after=' + cursor, scope), foreignOwner), 422).json().code).toBe('invalid_cursor');
+  }
+});
