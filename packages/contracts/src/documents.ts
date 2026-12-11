@@ -22,6 +22,7 @@ const schemas = {
 };
 const tenantParam = { in: 'path', name: 'tenantId', required: true, schema: { type: 'string', format: 'uuid' } };
 const memberParam = { ...tenantParam, name: 'memberId' };
+const invitationParam = { ...tenantParam, name: 'invitationId' };
 const documentParam = { ...tenantParam, name: 'id' };
 const idempotencyParam = { in: 'header', name: 'Idempotency-Key', required: true, schema: { type: 'string', format: 'uuid' } };
 const afterParam = { in: 'query', name: 'after', schema: { type: 'string', format: 'uuid' } };
@@ -38,7 +39,11 @@ export const openapi = {
   paths: {
     '/api/v1/tenants': { get: protectedOperation('listWorkspaces','WorkspacePage','200',[afterParam]),
       post: protectedOperation('createWorkspace','CreatedWorkspace','201',[],'WorkspaceInput') },
-    '/api/v1/tenants/{tenantId}/invitations': { post: protectedOperation('inviteMember','IssuedInvitation','201',[tenantParam],'InvitationInput') },
+    '/api/v1/tenants/{tenantId}/invitations': {
+      get: protectedOperation('listInvitations','InvitationPage','200',[tenantParam,afterParam]),
+      post: protectedOperation('inviteMember','IssuedInvitation','201',[tenantParam],'InvitationInput'),
+    },
+    '/api/v1/tenants/{tenantId}/invitations/{invitationId}/revoke': { post: protectedOperation('revokeInvitation','RevokedInvitation','200',[tenantParam,invitationParam]) },
     '/api/v1/invitations/accept': { post: protectedOperation('acceptInvitation','AcceptedMembership','200',[],'AcceptInvitation') },
     '/api/v1/tenants/{tenantId}/members': { get: protectedOperation('listMembers','MemberPage','200',[tenantParam,afterParam]) },
     '/api/v1/tenants/{tenantId}/members/{memberId}': { patch: protectedOperation('changeMember','ChangedMember','200',[tenantParam,memberParam],'ChangeMember') },

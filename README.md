@@ -373,6 +373,8 @@ The authoritative machine-readable contract is [`packages/contracts/v1/openapi.j
 | GET | `/tenants` | List accessible workspaces | Implemented |
 | POST | `/tenants` | Create workspace | Implemented |
 | POST | `/tenants/{tenantId}/invitations` | Create invitation | Implemented |
+| GET | `/tenants/{tenantId}/invitations` | List pending invitations | Implemented |
+| POST | `/tenants/{tenantId}/invitations/{invitationId}/revoke` | Cancel a pending invitation | Implemented |
 | POST | `/invitations/accept` | Accept invitation | Implemented |
 | GET | `/tenants/{tenantId}/members` | List members | Implemented |
 | PATCH | `/tenants/{tenantId}/members/{memberId}` | Change membership | Implemented |
@@ -528,7 +530,7 @@ Before live inference or production deployment, require authorization-negative t
 - Local ingress is loopback-bound; internal services are isolated from direct host exposure.
 - Runtime images use non-root execution; Compose applies read-only filesystems, capability dropping and no-new-privileges settings.
 - Database bootstrap separates migration ownership from restricted application access; both configured roles disallow superuser and RLS bypass privileges.
-- Tenant-aware keys protect relational boundaries; membership and invitation operations use verified identity, with membership changes documented as transactionally audited.
+- Tenant-aware keys protect relational boundaries; membership and invitation operations use verified identity, with membership changes documented as transactionally audited. Removing or demoting an inviter cancels their pending invitations in the same transaction.
 - Invitation acceptance is constrained to the verified recipient email; token hashes and expiration are part of the model.
 - Python mock mode explicitly rejects live or paid inference settings.
 

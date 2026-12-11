@@ -51,6 +51,29 @@ export class TenantController {
     });
   }
 
+  @Get('tenants/:tenantId/invitations')
+  invitations(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Query() input: unknown) {
+    const { after } = parse(pagination, input);
+    return this.access.transact(actor, parse(id, tenant), async tx => {
+      const [me] = await tx.$queryRaw<{ role: string }[]>`SELECT guard.member_role()::text AS role`;
+      if (!me || !['owner','admin'].includes(me.role)) throw failure(403, 'role_denied');
+      return page(await tx.$queryRaw<{ id: string; email: string; role: string; expiresAt: Date }[]>`
+        SELECT id,email,role::text,expires_at AS "expiresAt" FROM guard.list_invitations(${after ?? null}::uuid)`);
+    });
+  }
+
+  @Post('tenants/:tenantId/invitations/:invitationId/revoke')
+  @HttpCode(200)
+  revoke(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Param('invitationId') invitation: string) {
+    const invitationId = parse(id, invitation).toLowerCase();
+    return this.access.transact(actor, parse(id, tenant), async tx => {
+      const [row] = await tx.$queryRaw<{ status: number }[]>`SELECT guard.revoke_invite(${invitationId}::uuid) AS status`;
+      if (row?.status === 403) throw failure(403, 'role_denied');
+      if (row?.status !== 200) throw failure(404, 'invitation_unavailable');
+      return { id: invitationId };
+    });
+  }
+
   @Post('invitations/accept')
   @HttpCode(200)
   accept(@Actor() actor: Identity, @Body() input: unknown) {

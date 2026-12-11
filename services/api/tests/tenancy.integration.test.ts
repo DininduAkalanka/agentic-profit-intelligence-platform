@@ -116,6 +116,120 @@ it('protects the last owner, refuses expired invitations and forbids an admin pr
   status(await api('PATCH','/tenants/' + a + '/members/' + membership,token,{ role:'owner',active:true }),403);
 });
 
+async function invitedMember(tenant: string, role: 'admin' | 'reviewer') {
+  const email = randomUUID() + '@example.test', auth = await bearer(randomUUID(),email);
+  const { token } = await issue(tenant,email,role);
+  const id = status(await api('POST','/invitations/accept',auth,{ token }),200).json<{membershipId:string}>().membershipId;
+  return { id,email,auth };
+}
+async function inviteFrom(auth: string, tenant: string) {
+  const email = randomUUID() + '@example.test';
+  const invite = status(await api('POST','/tenants/' + tenant + '/invitations',auth,{ email,role:'admin' }),201).json<{id:string;token:string}>();
+  return { ...invite,email,auth:await bearer(randomUUID(),email) };
+}
+const acceptInvite = (invite: { auth:string; token:string }) => api('POST','/invitations/accept',invite.auth,{ token:invite.token });
+const revocations = async (id: string) => (await owner.query<{details:unknown}>(
+  "SELECT details FROM audit_events WHERE target_id=$1 AND action='invitation_revoked'",[id])).rows.map(row => row.details);
+
+it.each([
+  ['removed',{ role:'admin',active:false }],
+  ['demoted',{ role:'reviewer',active:true }],
+] as const)('cancels the pending invitations of a %s admin, including after reinstatement', async (_case, change) => {
+  const tenant = await newWorkspace(tokenA,'Inviter lifecycle'), members = '/tenants/' + tenant + '/members/';
+  const admin = await invitedMember(tenant,'admin'), keeper = await invitedMember(tenant,'admin');
+  const cancelled = await inviteFrom(admin.auth,tenant), kept = await inviteFrom(keeper.auth,tenant);
+  status(await api('PATCH',members + admin.id,tokenA,change),200);
+  status(await acceptInvite(cancelled),404);
+  status(await api('GET','/tenants/' + tenant + '/members',cancelled.auth),404);
+  expect(await revocations(cancelled.id)).toEqual([{ cause:'member_access_changed' }]);
+  status(await api('PATCH',members + admin.id,tokenA,{ role:'admin',active:true }),200);
+  status(await acceptInvite(cancelled),404);
+  expect(await revocations(kept.id)).toEqual([]);
+  status(await acceptInvite(kept),200);
+  status(await acceptInvite(await inviteFrom(admin.auth,tenant)),200);
+});
+
+it('keeps invitations when an owner becomes an admin and cancels those addressed to a removed member', async () => {
+  const tenant = await newWorkspace(tokenA,'Invitation recipients'), members = '/tenants/' + tenant + '/members/';
+  const second = await invitedMember(tenant,'admin');
+  status(await api('PATCH',members + second.id,tokenA,{ role:'owner',active:true }),200);
+  const kept = await inviteFrom(second.auth,tenant);
+  status(await api('PATCH',members + second.id,tokenA,{ role:'admin',active:true }),200);
+  status(await acceptInvite(kept),200);
+  const reviewer = await invitedMember(tenant,'reviewer');
+  const { token } = await issue(tenant,reviewer.email,'admin');
+  status(await api('PATCH',members + reviewer.id,tokenA,{ role:'reviewer',active:false }),200);
+  status(await acceptInvite({ token,auth:await bearer(randomUUID(),reviewer.email) }),404);
+});
+
+it('rejects an invitation whose inviter lost access or is unknown even when it was not cancelled', async () => {
+  const tenant = await newWorkspace(tokenA,'Inviter check'), admin = await invitedMember(tenant,'admin');
+  const stale = await inviteFrom(admin.auth,tenant), unknown = await inviteFrom(tokenA,tenant);
+  await owner.query('UPDATE memberships SET active=false WHERE id=$1',[admin.id]);
+  await owner.query('UPDATE invitations SET invited_by=NULL WHERE id=$1',[unknown.id]);
+  status(await acceptInvite(stale),404);
+  status(await acceptInvite(unknown),404);
+});
+
+it('lists and cancels pending invitations only for owners and admins of the workspace', async () => {
+  const tenant = await newWorkspace(tokenA,'Invitation management'), path = '/tenants/' + tenant + '/invitations';
+  const admin = await invitedMember(tenant,'admin'), reviewer = await invitedMember(tenant,'reviewer');
+  const pending = await inviteFrom(tokenA,tenant), expired = await inviteFrom(tokenA,tenant);
+  await owner.query("UPDATE invitations SET expires_at=now()-interval '1 minute' WHERE id=$1",[expired.id]);
+  const list = status(await api('GET',path,admin.auth),200);
+  expect(list.json()).toEqual({ nextCursor:null,
+    items:[{ id:pending.id,email:pending.email,role:'admin',expiresAt:expect.stringMatching(/^[0-9-]+T[0-9:.]+Z$/) }] });
+  expect(list.body).not.toContain(pending.token);
+  const revoke = (auth: string | undefined, id = pending.id) => api('POST',path + '/' + id + '/revoke',auth);
+  for (const [auth,code] of [[undefined,401],[tokenB,404],[reviewer.auth,403]] as const) {
+    status(await api('GET',path,auth),code);
+    status(await revoke(auth),code);
+  }
+  status(await api('POST','/tenants/' + b + '/invitations/' + pending.id + '/revoke',tokenB),404);
+  status(await revoke(admin.auth,randomUUID()),404);
+  status(await revoke(admin.auth,'not-an-id'),422);
+  expect(await revocations(pending.id)).toEqual([]);
+  expect(status(await revoke(admin.auth),200).json()).toEqual({ id:pending.id });
+  expect(await revocations(pending.id)).toEqual([null]);
+  status(await revoke(admin.auth),404);
+  status(await acceptInvite(pending),404);
+  expect(status(await api('GET',path,tokenA),200).json().items).toEqual([]);
+  const accepted = await inviteFrom(tokenA,tenant);
+  status(await acceptInvite(accepted),200);
+  status(await revoke(tokenA,accepted.id),404);
+});
+
+it('pages through pending invitations', async () => {
+  const tenant = await newWorkspace(tokenA,'Invitation pages'), path = '/tenants/' + tenant + '/invitations';
+  await owner.query(`INSERT INTO invitations(tenant_id,issuer,email,role,token_hash,expires_at)
+    SELECT $1::uuid,$2,'page-' || n || '@example.test','viewer',encode(sha256(($1::uuid::text || n)::bytea),'hex'),now() + interval '1 hour'
+    FROM generate_series(1,101) AS n`,[tenant,issuer]);
+  const first = status(await api('GET',path,tokenA),200).json<{items:{id:string}[];nextCursor:string}>();
+  expect(first.items).toHaveLength(100);
+  const last = status(await api('GET',path + '?after=' + first.nextCursor,tokenA),200).json<{items:{id:string}[];nextCursor:null}>();
+  expect(last.nextCursor).toBeNull();
+  expect(new Set([...first.items,...last.items].map(item => item.id)).size).toBe(101);
+});
+
+it('serializes acceptance against removal of the inviter over independent pools', async () => {
+  const other = await createApp(settings);
+  try {
+    await other.init();
+    const tenant = await newWorkspace(tokenA,'Concurrent acceptance');
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const admin = await invitedMember(tenant,'admin'), invite = await inviteFrom(admin.auth,tenant);
+      const [accepted,removed] = await Promise.all([acceptInvite(invite),
+        other.inject({ method:'PATCH',url:'/api/v1/tenants/' + tenant + '/members/' + admin.id,
+          headers:{ authorization:tokenA },payload:{ role:'admin',active:false } })]);
+      status(removed,200);
+      expect([200,404]).toContain(accepted.statusCode);
+      const { rows } = await owner.query('SELECT accepted_at IS NOT NULL AS accepted,revoked_at IS NOT NULL AS revoked FROM invitations WHERE id=$1',[invite.id]);
+      expect(rows[0]).toEqual(accepted.statusCode === 200 ? { accepted:true,revoked:false } : { accepted:false,revoked:true });
+      status(await acceptInvite(invite),404);
+    }
+  } finally { await other.close(); }
+});
+
 it('serializes competing owner removals over independent pools', async () => {
   const other = await createApp(settings);
   try {

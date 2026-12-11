@@ -58,6 +58,7 @@ model Membership {
   active           Boolean       @default(true)
   organization     Organization  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   approvedMappings UnitMapping[]
+  issuedInvitations Invitation[]
   manualReceipts ManualReceipt[]
 
   @@unique([tenantId, id])
@@ -75,7 +76,10 @@ model Invitation {
   tokenHash    String       @unique @map("token_hash") @db.Char(64)
   expiresAt    DateTime     @map("expires_at") @db.Timestamptz(3)
   acceptedAt   DateTime?    @map("accepted_at") @db.Timestamptz(3)
+  revokedAt    DateTime?    @map("revoked_at") @db.Timestamptz(3)
+  invitedBy    String?      @map("invited_by") @db.Uuid
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  inviter      Membership?  @relation(fields: [tenantId, invitedBy], references: [tenantId, id], onDelete: Restrict)
 
   @@unique([tenantId, id])
   @@map("invitations")
