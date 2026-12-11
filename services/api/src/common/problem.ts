@@ -6,8 +6,8 @@ import { describe, logEvent } from './log.js';
 export class AccessFailure extends HttpException {}
 
 // The cause is kept for the operational log only. It is never part of the response.
-export function failure(status: number, code: string, cause?: unknown): AccessFailure {
-  return new AccessFailure({ type: 'about:blank', title: code.replaceAll('_', ' '), status, code, traceId: randomUUID(), retryable: status === 503 },
+export function failure(status: number, code: string, cause?: unknown, detail: object = {}): AccessFailure {
+  return new AccessFailure({ type: 'about:blank', title: code.replaceAll('_', ' '), status, code, traceId: randomUUID(), retryable: status === 503, ...detail },
     status, { cause });
 }
 

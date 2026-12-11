@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { comparisonResultSchema, healthSchema, invoiceSchema, manualDraftSchema, manualRequestSchema, mockSchema, readinessSchema } from './schemas.ts';
 
 import { tenantSchemas } from './tenancy.ts';
-import { reviewSchemas } from './manual-review.ts';
+import { importError, reviewSchemas } from './manual-review.ts';
 const operations = { ...tenantSchemas, ...reviewSchemas };
 
 const json = (schema: z.ZodType) => z.toJSONSchema(schema, { target: 'draft-2020-12' });
@@ -11,6 +11,7 @@ const body = (name: string) => ({ 'application/json': { schema: ref(name) } });
 const problem = z.strictObject({
   type: z.string(), title: z.string(), status: z.number().int().min(400).max(599),
   code: z.string(), traceId: z.string(), retryable: z.boolean(),
+  errors: z.array(importError).max(100).optional(),
 });
 const error = (description: string) => ({
   description, content: { 'application/problem+json': { schema: ref('Problem') } },
@@ -36,6 +37,7 @@ function protectedOperation(operationId: string, output: keyof typeof operations
       '403': error('Role denied'), '404': error('Resource unavailable'), '409': error('Conflicting state, revision, or request'),
       '422': error('Invalid request'), ...(input ? bodyErrors : {}), ...serverError, '503': error('Dependency unavailable') } };
 }
+const created = { 'application/json': { schema: { oneOf: [ref('InitialManualDraft'), ref('InvoiceImport')] } } };
 export const openapi = {
   openapi: '3.1.1', info: { title: 'ProfitGuard local API', version: '1.0.0' },
   paths: {
@@ -88,16 +90,17 @@ export const openapi = {
       get: protectedOperation('listManualDocuments','ManualPage','200',[tenantParam,afterParam]),
       post: {
       operationId: 'createManualDraft', 'x-implementation-status': 'implemented',
-      description: 'T04 manual entry. An active reviewer, admin or owner creates an empty reviewable revision.',
+      description: 'An active reviewer, admin or owner creates an empty reviewable revision from JSON, or one draft for each invoice in a CSV file. '
+        + 'A CSV file holds at most 2 MiB and 2,000 rows. It is read once and not kept. One error rejects the whole file, and the problem lists up to 100 errors by row.',
       security: [{ bearerAuth: [] }],
-      parameters: [tenantParam, idempotencyParam],
-      requestBody: { required: true, content: body('ManualRequest') },
+      parameters: [tenantParam, idempotencyParam, { in: 'query', name: 'repeat', required: false, description: 'Import a CSV file that was imported before.', schema: { type: 'string', enum: ['true'] } }],
+      requestBody: { required: true, content: { ...body('ManualRequest'), 'text/csv': { schema: { type: 'string', maxLength: 2097152 } } } },
       responses: {
-        '201': { description: 'Created initial draft synchronously', content: body('InitialManualDraft') },
-        '200': { description: 'Same authorized key and payload replay the original document ID and first revision', content: body('InitialManualDraft') },
+        '201': { description: 'Created synchronously: the initial draft, or the drafts from a CSV file', content: created },
+        '200': { description: 'Same authorized key and payload replay the original result', content: created },
         '401': error('Verified session required'), '403': error('Reviewer role required'),
-        '404': error('Workspace unavailable'), '409': error('Key already used with a different payload'),
-        '422': error('Invalid draft request'), ...bodyErrors, ...serverError, '503': error('Dependency unavailable'),
+        '404': error('Workspace unavailable'), '409': error('Key already used with a different payload, or CSV file already imported'),
+        '422': error('Invalid draft request or CSV file'), ...bodyErrors, ...serverError, '503': error('Dependency unavailable'),
       },
     } },
     '/api/v1/tenants/{tenantId}/documents/{id}/draft': {

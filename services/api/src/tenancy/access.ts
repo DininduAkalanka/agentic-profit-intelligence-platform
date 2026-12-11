@@ -70,7 +70,7 @@ export class TenantAccess implements OnModuleDestroy {
   }
 
   async transact<T>(identity: Identity, tenant: string | null,
-    work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    work: (tx: Prisma.TransactionClient) => Promise<T>, options: { timeout?: number } = {}): Promise<T> {
     if (!this.client) throw failure(503, 'database_unavailable');
     try {
       return await this.client.$transaction(async tx => {
@@ -83,7 +83,7 @@ export class TenantAccess implements OnModuleDestroy {
           if (!member) throw failure(404, 'workspace_unavailable');
         }
         return work(tx);
-      }, { isolationLevel: 'ReadCommitted' });
+      }, { isolationLevel: 'ReadCommitted', ...options });
     } catch (error) {
       throw accessFailure(error);
     }

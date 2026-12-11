@@ -2061,7 +2061,7 @@
       "post": {
         "operationId": "createManualDraft",
         "x-implementation-status": "implemented",
-        "description": "T04 manual entry. An active reviewer, admin or owner creates an empty reviewable revision.",
+        "description": "An active reviewer, admin or owner creates an empty reviewable revision from JSON, or one draft for each invoice in a CSV file. A CSV file holds at most 2 MiB and 2,000 rows. It is read once and not kept. One error rejects the whole file, and the problem lists up to 100 errors by row.",
         "security": [
           {
             "bearerAuth": []
@@ -2085,6 +2085,18 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "repeat",
+            "required": false,
+            "description": "Import a CSV file that was imported before.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            }
           }
         ],
         "requestBody": {
@@ -2094,26 +2106,46 @@
               "schema": {
                 "$ref": "#/components/schemas/ManualRequest"
               }
+            },
+            "text/csv": {
+              "schema": {
+                "type": "string",
+                "maxLength": 2097152
+              }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Same authorized key and payload replay the original document ID and first revision",
+            "description": "Same authorized key and payload replay the original result",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InitialManualDraft"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InitialManualDraft"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvoiceImport"
+                    }
+                  ]
                 }
               }
             }
           },
           "201": {
-            "description": "Created initial draft synchronously",
+            "description": "Created synchronously: the initial draft, or the drafts from a CSV file",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/InitialManualDraft"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/InitialManualDraft"
+                    },
+                    {
+                      "$ref": "#/components/schemas/InvoiceImport"
+                    }
+                  ]
                 }
               }
             }
@@ -2159,7 +2191,7 @@
             }
           },
           "409": {
-            "description": "Key already used with a different payload",
+            "description": "Key already used with a different payload, or CSV file already imported",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2189,7 +2221,7 @@
             }
           },
           "422": {
-            "description": "Invalid draft request",
+            "description": "Invalid draft request or CSV file",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4868,6 +4900,50 @@
         ],
         "additionalProperties": false
       },
+      "InvoiceImport": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "documents": {
+            "minItems": 1,
+            "maxItems": 2000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "reference": {
+                  "type": "string"
+                },
+                "lines": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              },
+              "required": [
+                "documentId",
+                "reference",
+                "lines"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "sha256",
+          "documents"
+        ],
+        "additionalProperties": false
+      },
       "Health": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -4964,6 +5040,77 @@
           },
           "retryable": {
             "type": "boolean"
+          },
+          "errors": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "column": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "invoice_ref",
+                        "supplier",
+                        "invoice_number",
+                        "invoice_date",
+                        "currency",
+                        "freight_basis",
+                        "invoice_discount",
+                        "fees",
+                        "total",
+                        "product",
+                        "quantity",
+                        "unit",
+                        "pack_name",
+                        "subtotal",
+                        "line_discount",
+                        "discount_eligible",
+                        "tax",
+                        "tax_treatment"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "invalid_encoding",
+                    "invalid_header",
+                    "invalid_structure",
+                    "empty_file",
+                    "too_many_rows",
+                    "too_many_lines",
+                    "required",
+                    "invalid_text",
+                    "invalid_amount",
+                    "invalid_quantity",
+                    "invalid_date",
+                    "invalid_choice",
+                    "conflicting_value",
+                    "unknown_supplier",
+                    "unknown_product",
+                    "unknown_pack"
+                  ]
+                }
+              },
+              "required": [
+                "row",
+                "column",
+                "code"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [

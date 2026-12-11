@@ -6,7 +6,7 @@ import { failure } from '../tenancy/access.js';
 import { evaluateDraft } from './finance.js';
 
 type Tx = Prisma.TransactionClient;
-type Operation = 'create' | 'approve' | 'reject' | 'amend';
+type Operation = 'create' | 'approve' | 'reject' | 'amend' | 'import';
 type Receipt = { operation: Operation; key: string; documentId?: string; input: object };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -20,11 +20,11 @@ export async function requireReviewer(tx: Tx, write = false) {
   if (!actor?.role || actor.role === 'viewer') throw failure(403, 'reviewer_required');
 }
 
-async function operationLock(tx: Tx, scope: string) {
+export async function operationLock(tx: Tx, scope: string) {
   await tx.$queryRaw`SELECT 1::int FROM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(${scope}, 0))`;
 }
 
-async function once<T extends object>(tx: Tx, tenantId: string, receipt: Receipt,
+export async function once<T extends object>(tx: Tx, tenantId: string, receipt: Receipt,
   parseResult: (result: unknown) => T, run: (membershipId: string) => Promise<T>) {
   const membershipId = (await requireReviewer(tx, true))!;
   const { operation, key } = receipt;

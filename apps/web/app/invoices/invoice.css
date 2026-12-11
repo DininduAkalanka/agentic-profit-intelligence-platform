@@ -79,3 +79,7 @@
   .invoice-workspace > .invoice-field { flex-basis: 100%; }
   .mast-inner .mode { font-size: 12px; text-align: right; }
 }
+
+.invoice-import-errors { margin: 12px 0 0; padding-left: 18px; font-size: 14px; max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
+.invoice-import-errors li { margin-bottom: 6px; }
+.invoice-catalog input[type="file"] { max-width: 100%; }

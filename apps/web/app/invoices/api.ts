@@ -66,8 +66,10 @@ export function statusLabel(item: Summary) {
   return item.state === 'rejected' ? 'Approved · Amendment rejected' : 'Amendment needs review';
 }
 
+export type ImportError = { row: number; column: string | null; code: string };
+
 export class ApiFailure extends Error {
-  constructor(readonly status: number, readonly code: string | null) {
+  constructor(readonly status: number, readonly code: string | null, readonly errors: ImportError[] = []) {
     super('Invoice API request failed');
   }
 }
@@ -84,7 +86,7 @@ export function message(error: unknown) {
       if (error.code === 'duplicate_product') return 'A product with this name already exists. Choose it from the product list.';
       if (error.code === 'pack_unchanged') return 'This pack size is already saved. Choose it on the invoice line.';
       return 'The request conflicts with a saved change. Reload the latest revision before editing again.';
-    case 413: return 'The draft exceeds the allowed request size.';
+    case 413: return 'The draft or file exceeds the allowed size.';
     case 400: case 415: case 422: return validationMessages[error.code ?? ''] ?? 'Review the saved fields and totals before trying again.';
     case 429: return 'The local API is busy. Wait a moment and retry.';
     case 500: return 'The server could not complete this action, and retrying will not help. Reload the latest revision.';
@@ -92,26 +94,28 @@ export function message(error: unknown) {
   }
 }
 
-export async function api<T>(token: string, path: string, options: { method?: string; body?: unknown; key?: string } = {}): Promise<T> {
+export async function api<T>(token: string, path: string, options: { method?: string; body?: unknown; key?: string; file?: File } = {}): Promise<T> {
   const response = await fetch('/api/v1' + path, {
     method: options.method ?? 'GET',
     headers: {
       Authorization: 'Bearer ' + token,
       Accept: 'application/json',
-      ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(options.file ? { 'Content-Type': 'text/csv' } : options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(options.key ? { 'Idempotency-Key': options.key } : {}),
     },
-    body: options.body === undefined ? null : JSON.stringify(options.body),
+    body: options.file ?? (options.body === undefined ? null : JSON.stringify(options.body)),
     cache: 'no-store',
     credentials: 'omit',
     redirect: 'error',
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(options.file ? 60_000 : 15_000),
   });
   if (!response.ok) {
     const problem: unknown = await response.json().catch(() => null);
     const code = problem && typeof problem === 'object' && 'code' in problem && typeof problem.code === 'string'
       ? problem.code : null;
-    throw new ApiFailure(response.status, code);
+    const errors = problem && typeof problem === 'object' && 'errors' in problem && Array.isArray(problem.errors)
+      ? problem.errors as ImportError[] : [];
+    throw new ApiFailure(response.status, code, errors);
   }
   return response.json() as Promise<T>;
 }

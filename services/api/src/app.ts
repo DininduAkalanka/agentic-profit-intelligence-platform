@@ -3,9 +3,10 @@ import { Controller, Get, Inject, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify';
 
-import { ProblemFilter, sendProblem } from './common/problem.js';
+import { failure, ProblemFilter, sendProblem } from './common/problem.js';
 import { TENANCY, TenantAccess, type TenantSettings } from './tenancy/access.js';
 import { TenantController } from './tenancy/controller.js';
+import { maxImportBytes } from './invoices/csv.js';
 import { ManualInvoiceController } from './invoices/controller.js';
 
 @Controller('health')
@@ -32,6 +33,13 @@ export async function createApp(settings?: TenantSettings): Promise<NestFastifyA
   adapter.getInstance().addHook('onRequest', async (request, reply) => {
     if (request.url !== '/api/v1/health') reply.header('Cache-Control', 'private, no-store');
   });
+  // Only this route takes a file. Refuse the rest, and anonymous callers, before reading up to 2 MiB.
+  adapter.getInstance().addHook('preParsing', async request => {
+    if (!/^text\/csv\b/i.test(request.headers['content-type'] ?? '')) return;
+    if (request.routeOptions.url !== '/api/v1/tenants/:tenantId/documents') throw failure(415, 'unsupported_media_type');
+    if (!request.headers.authorization) throw failure(401, 'session_required');
+  });
+  adapter.getInstance().addContentTypeParser('text/csv', { parseAs: 'buffer', bodyLimit: maxImportBytes }, async (_request: unknown, body: Buffer) => body);
   const module = { module: AppModule, providers: [{ provide: TENANCY, useValue: new TenantAccess(settings) }] };
   const app = await NestFactory.create<NestFastifyApplication>(module, adapter, {
     logger: false, abortOnError: false,

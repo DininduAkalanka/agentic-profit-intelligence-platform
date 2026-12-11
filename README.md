@@ -585,6 +585,12 @@ T01–T04 cover the local synthetic application. External release requires separ
 
 Each supplier and product name can appear once in a workspace, ignoring case, spacing, full-width forms and invisible characters. A repeat returns 409. The database enforces this so that the duplicate-invoice check sees one supplier record. If an existing local database holds repeated names, its migration stops and leaves the data unchanged. Rename the repeats as the database owner, run `prisma migrate resolve --rolled-back 202612110002_unique_catalog_names`, then deploy again.
 
+### Import invoices from CSV
+
+A reviewer can import invoices with "Import from CSV" on the invoice screen. Start from the downloadable template: the column names must match it, in any order. Rows that share an `invoice_ref` become one draft. Leave unknown values blank. Use dates such as `2026-11-01`, plain amounts such as `1250.50`, and the names of suppliers, products and pack sizes already in the workspace.
+
+A file can hold up to 2 MiB and 2,000 rows. One error rejects the whole file, and the screen lists the rows to correct. A file that was imported before needs a second confirmation. Every imported invoice is a draft that still needs approval. The API reads the file without keeping it and records its SHA-256 in the audit log.
+
 ### Pack sizes
 
 A reviewer can record how much one pack of a supplier's product holds, such as a 10 kg bag, and where that size is stated. Open "Suppliers and products", add the pack size, then choose it as the unit on an invoice line. Sizes are never edited: saving the same pack name with another amount adds a version. Approved invoices keep the version they used.
