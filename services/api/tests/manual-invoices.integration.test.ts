@@ -50,7 +50,7 @@ async function workspace(auth: string, name: string) {
     .json<{ id: string }>().id;
 }
 
-async function membership(auth: string, email: string, role: 'reviewer' | 'viewer') {
+async function membership(auth: string, email: string, role: 'admin' | 'reviewer' | 'viewer') {
   const { token } = status(await request('POST', route('/invitations'), owner, { email, role }), 201).json<{ token: string }>();
   return status(await request('POST', '/invitations/accept', auth, { token }), 200)
     .json<{ membershipId: string }>().membershipId;
@@ -225,6 +225,79 @@ it('commits exactly one approval when distinct keys compete for the same revisio
     WHERE r.tenant_id=$1 AND r.supplier_id=$2
   `, [tenant, draft.supplierId]);
   expect(rows).toEqual([{ revision: 2, base_quantity: '1000.250000', mapping_id: mapping[0].id }]);
+});
+
+it('limits CSV downloads to current owners and admins and audits only authorized pages', async () => {
+  const path = route('/exports/invoices');
+  const count = async () => (await fixture.query<{ count: number }>(
+    "SELECT count(*)::int AS count FROM audit_events WHERE tenant_id=$1 AND action='invoice_export_page'", [tenant])).rows[0]!.count;
+  const before = await count();
+  status(await request('GET', path), 401);
+  status(await request('GET', path, foreignOwner), 404);
+  status(await request('GET', path, viewer), 403);
+  status(await request('GET', path, reviewer), 403);
+  status(await request('GET', path + '?limit=101', owner), 422);
+  expect(await count()).toBe(before);
+  const adminEmail = 'export-admin@example.test';
+  const admin = await bearer(adminEmail);
+  const membershipId = await membership(admin, adminEmail, 'admin');
+  const result = status(await request('GET', path, admin), 200);
+  expect(result.headers['content-type']).toMatch(/^text\/csv;\s*charset=utf-8$/i);
+  expect(result.headers['cache-control']).toContain('no-store');
+  expect(result.headers['content-disposition']).toBe('attachment; filename="approved-invoices.csv"');
+  expect(result.headers['x-content-type-options']).toBe('nosniff');
+  status(await request('PATCH', route('/members/' + membershipId), owner, { role: 'admin', active: false }), 200);
+  status(await request('GET', path, admin), 404);
+  expect(await count()).toBe(before + 1);
+});
+
+it('exports exact active snapshots as spreadsheet-safe CSV with bounded cursor pages', async () => {
+  const scope = await workspace(owner, 'CSV fixtures');
+  const root = route('/documents', scope);
+  const path = route('/exports/invoices', scope);
+  const header = 'document_id,approved_revision,invoice_number,invoice_date,supplier,currency,total\r\n';
+  const page = (query = '') => request('GET', path + query, owner);
+  const empty = status(await page(), 200);
+  expect(empty.body).toBe(header);
+  expect(empty.headers['x-next-cursor']).toBeUndefined();
+
+  async function create() {
+    return status(await request('POST', root, owner, { mode: 'manual' }, randomUUID()), 201).json<{ documentId: string }>().documentId;
+  }
+  async function approve(id: string, revision: number) {
+    status(await request('POST', root + '/' + id + '/approve', owner, { expectedRevision: revision, reason: 'Checked synthetic source' }, randomUUID()), 200);
+  }
+  const draft = { ...await purchase('export', owner, scope), fees: '99999999999900.00', total: '99999999999924.01', invoiceNumber: '=1+1,"quoted"' };
+  const id = await create();
+  const record = root + '/' + id;
+  status(await request('PUT', record + '/draft', owner, { expectedRevision: 1, draft }), 200);
+  expect((await page()).body).toBe(header);
+  await approve(id, 2);
+  const row = '"' + id + '","2","\'=1+1,""quoted""","2026-11-01","Synthetic supplier export","USD","99999999999924.01"\r\n';
+  expect((await page()).body).toBe(header + row);
+  const amend = () => request('POST', route('/invoices/' + id + '/amend', scope), owner,
+    { expectedApprovedRevision: 2, reason: 'Review amendment' }, randomUUID());
+  status(await amend(), 200);
+  status(await request('PUT', record + '/draft', owner, { expectedRevision: 3, draft: { ...draft, invoiceNumber: 'UNAPPROVED' } }), 200);
+  expect((await page()).body).toBe(header + row);
+  status(await request('POST', record + '/reject', owner, { expectedRevision: 4, reason: 'Keep original' }, randomUUID()), 200);
+  expect((await page()).body).toBe(header + row);
+  status(await amend(), 200);
+  status(await request('PUT', record + '/draft', owner, { expectedRevision: 5, draft: { ...draft, invoiceNumber: '0007' } }), 200);
+  await approve(id, 6);
+  expect((await page()).body).toBe(header + '"' + id + '","6","0007","2026-11-01","Synthetic supplier export","USD","99999999999924.01"\r\n');
+  const second = await create();
+  status(await request('PUT', root + '/' + second + '/draft', owner, { expectedRevision: 1, draft: { ...draft, invoiceNumber: '0008' } }), 200);
+  await approve(second, 2);
+  const sorted = [id, second].sort();
+  const firstPage = status(await page('?limit=1'), 200);
+  expect(firstPage.body.split('\r\n')).toHaveLength(3);
+  expect(firstPage.body).toContain(sorted[0]);
+  expect(firstPage.headers['x-next-cursor']).toBe(sorted[0]);
+  const last = status(await page('?limit=1&after=' + sorted[0]), 200);
+  expect(last.body.split('\r\n')).toHaveLength(3);
+  expect(last.body).toContain(sorted[1]);
+  expect(last.headers['x-next-cursor']).toBeUndefined();
 });
 
 it('enforces immutable draft snapshots and removes review access after membership revocation', async () => {

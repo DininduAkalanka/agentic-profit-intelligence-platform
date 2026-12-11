@@ -74,6 +74,7 @@ The platform focuses on purchase-cost intelligence and decision support. It is n
 | Tenant-scoped supplier listing and PostgreSQL persistence | T03 — implemented local foundation |
 | Supplier, product, unit mapping and invoice revision entities | Defined in Prisma schema; schema presence does not imply a complete CRUD API |
 | Manual invoice entry, approval, rejection and amendments | T04 local browser and API workflow |
+| Approved invoice CSV export | T05 local owner/admin API, with audit and cursor pagination |
 | Document upload, OCR and extraction | Planned |
 | Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
 | Margin dashboards, anomaly monitoring and procurement recommendations | Product direction; requires additional implementation and data |
@@ -377,6 +378,7 @@ The authoritative machine-readable contract is [`packages/contracts/v1/openapi.j
 | PATCH | `/tenants/{tenantId}/members/{memberId}` | Change membership | Implemented |
 | GET | `/tenants/{tenantId}/suppliers` | List suppliers | Implemented |
 | POST | `/tenants/{tenantId}/documents` | Create manual review draft | Implemented for synthetic local review |
+| GET | `/tenants/{tenantId}/exports/invoices` | Download a page of approved invoices | Implemented for local owners and admins |
 
 Authenticated operations use bearer tokens. Read operations with pagination and error responses are defined by OpenAPI. Draft creation and review decisions use an `Idempotency-Key`. Editing requires the expected revision. The versioned OpenAPI document lists the decision and amendment routes. Health is liveness, not proof that the database or AI dependencies are ready.
 
@@ -570,6 +572,12 @@ Suggested operational measurements: extraction quality by field, reconciliation 
 | Proposed next | Business reporting and deployment | Verified revenue/COGS inputs, reporting, operational readiness and customer validation |
 
 T01–T04 cover the local synthetic application. External release requires separate acceptance. Later sequencing is a suggested engineering roadmap, not a commitment or release schedule.
+
+### Export approved invoices
+
+With a local owner or admin session, request `GET /api/v1/tenants/{tenantId}/exports/invoices`. The response is a UTF-8 CSV attachment with one row per effective approval and a fixed header. It preserves the stated total and currency from the approved invoice. An open or rejected amendment leaves the earlier approval in the export. Each authorized page issues an audit event.
+
+Use `limit` from 1 to 100 (default 100). When `X-Next-Cursor` is present, pass it as `after` on the next request. Each page reflects approvals current at the time of that request. Text fields are quoted, and spreadsheet formula prefixes are neutralized. Import identifier columns as text when a spreadsheet must display leading zeroes exactly.
 
 ### Verify manual invoice review
 
