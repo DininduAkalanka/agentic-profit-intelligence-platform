@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { comparePurchases, reconcileInvoice } from '../../packages/financial-domain/src/index.ts';
+import { compareCosts, unitCost, comparePurchases, reconcileInvoice } from '../../packages/financial-domain/src/index.ts';
 import { readFileSync } from 'node:fs';
 import { invoiceSchema, type Invoice } from '../../packages/contracts/src/schemas.ts';
 
@@ -133,4 +133,19 @@ it('rejects malformed wire values, overflow, and unsupported scales without coer
   expect(pair(invoice(), { ...current(), tenant: 'extra' }).comparison).toBeNull();
   expect(pair(invoice(), current(), '-5').comparison).toBeNull();
   expect(pair(invoice(), current(), '25')).toMatchObject({ comparison: { increaseAlert: false } });
+});
+
+it('compares stored costs exactly and gives a reason when it cannot', () => {
+  const cost = (netCost: string, baseQuantity: string) => ({ netCost, baseQuantity });
+  expect(compareCosts(cost('20.00', '10'), cost('72.00', '30'), 'USD'))
+    .toEqual({ reason: null, comparison: { changePct: '20.00', estimatedImpact: '12.00', increaseAlert: true } });
+  // Exactly 5% is an increase alert. Just below it is not, even where the display rounds to 5.00%.
+  expect(compareCosts(cost('3.00', '3'), cost('1.05', '1'), 'USD').comparison).toMatchObject({ changePct: '5.00', increaseAlert: true });
+  expect(compareCosts(cost('1000000.00', '1'), cost('1049999.99', '1'), 'USD').comparison).toMatchObject({ changePct: '5.00', increaseAlert: false });
+  expect(compareCosts(cost('1.00', '3'), cost('2.00', '6'), 'LKR').comparison).toMatchObject({ changePct: '0.00', estimatedImpact: '0.00' });
+  expect(compareCosts(null, cost('1.00', '1'), 'USD')).toEqual({ reason: 'missing_baseline', comparison: null });
+  expect(compareCosts(cost('0.00', '1'), cost('1.00', '1'), 'USD').reason).toBe('zero_baseline');
+  expect(compareCosts(cost('99999999999999.99', '0.000001'), cost('1.00', '99999999999999'), 'USD').reason).toBe('numeric_overflow');
+  expect(unitCost(cost('1.00', '3'))).toBe('0.333333');
+  expect(unitCost(cost('99999999999999.99', '0.000001'))).toBeNull();
 });

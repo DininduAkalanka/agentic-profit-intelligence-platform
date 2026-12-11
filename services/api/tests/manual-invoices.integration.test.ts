@@ -611,3 +611,96 @@ it('imports the largest allowed file within the time limit', async () => {
   expect(result.documents).toHaveLength(2000);
   expect(Date.now() - started).toBeLessThan(15_000);
 }, 30_000);
+
+it('compares approved prices with the last earlier purchase and follows backdated and amended invoices', async () => {
+  const base = await purchase('PRICE');
+  const { supplierId } = base, line = base.lines[0]!;
+  const rice = status(await request('POST', route('/products'), reviewer, { name: 'Price rice', baseUnit: 'kg' }), 201).json<{ id: string }>().id;
+  const draftFor = (number: string, date: string, quantity: string, total: string, change: object = {}, lines: object = {}) => ({
+    supplierId, invoiceNumber: number, date, currency: 'USD', freightBasis: 'excluded', headerDiscount: '0.00', fees: '0.00', total, ...change,
+    lines: [{ ...line, productId: rice, quantity, unit: 'kg', subtotal: total, lineDiscount: '0.00', tax: '0.00', ...lines }] });
+  async function save(...values: Parameters<typeof draftFor>) {
+    const id = await startDraft();
+    status(await request('PUT', documentPath(id) + '/draft', reviewer, { expectedRevision: 1, draft: draftFor(...values) }), 200);
+    return id;
+  }
+  const decide = async (id: string, revision: number, decision = 'approve') =>
+    status(await request('POST', documentPath(id) + '/' + decision, reviewer, { expectedRevision: revision, reason: 'Checked' }, randomUUID()), 200);
+  async function buy(...values: Parameters<typeof draftFor>) {
+    const id = await save(...values);
+    await decide(id, 2);
+    return id;
+  }
+  type Item = { invoiceNumber: string; lineId: string };
+  const prices = async (query = '') =>
+    status(await request('GET', route('/price-observations?productId=' + rice + query), viewer), 200).json<{ items: Item[]; nextCursor: string | null }>();
+  const find = async (number: string) => (await prices()).items.find(item => item.invoiceNumber === number);
+
+  // Synthetic cases E01 and E02.
+  await buy('P-1', '2026-11-01', '10', '20.00');
+  await buy('P-3', '2026-11-03', '30', '72.00');
+  await save('P-DRAFT', '2026-11-02', '10', '1.00');
+  const first = await prices();
+  expect(first.items).toMatchObject([
+    { invoiceNumber: 'P-3', unitCost: '2.400000', netCost: '72.00', baseQuantity: '30', currency: 'USD', baseUnit: 'kg', reason: null, supplier: { id: supplierId },
+      comparison: { baseline: { invoiceNumber: 'P-1', unitCost: '2.000000', revision: 2 }, changePct: '20.00', estimatedImpact: '12.00', increaseAlert: true } },
+    { invoiceNumber: 'P-1', unitCost: '2.000000', reason: 'missing_baseline', comparison: null }]);
+  expect((await prices('&from=2026-11-02')).items).toEqual([first.items[0]]);
+  expect((await prices('&to=2026-11-02')).items).toEqual([first.items[1]]);
+  expect((await prices('&currency=LKR')).items).toEqual([]);
+  expect((await prices('&supplierId=' + randomUUID())).items).toEqual([]);
+
+  // A backdated approval takes over as the baseline. Its amendment counts only once approved.
+  const backdated = await buy('P-2', '2026-11-02', '10', '30.00');
+  expect(await find('P-3')).toMatchObject({ comparison: { baseline: { invoiceNumber: 'P-2' }, changePct: '-20.00', estimatedImpact: '-18.00', increaseAlert: false } });
+  expect(await find('P-2')).toMatchObject({ comparison: { baseline: { invoiceNumber: 'P-1' }, changePct: '50.00' } });
+  async function amend(revision: number) {
+    status(await request('POST', route('/invoices/' + backdated + '/amend'), reviewer, { expectedApprovedRevision: 2, reason: 'Correct' }, randomUUID()), 200);
+    status(await request('PUT', documentPath(backdated) + '/draft', reviewer,
+      { expectedRevision: revision, draft: draftFor('P-2', '2026-11-02', '10', '24.00') }), 200);
+    expect(await find('P-3')).toMatchObject({ comparison: { changePct: '-20.00' } });
+  }
+  await amend(3);
+  await decide(backdated, 4, 'reject');
+  expect(await find('P-3')).toMatchObject({ comparison: { changePct: '-20.00' } });
+  await amend(5);
+  await decide(backdated, 6);
+  expect(await find('P-3')).toMatchObject({ comparison: { changePct: '0.00', estimatedImpact: '0.00', increaseAlert: false } });
+  expect((await prices()).items).toHaveLength(3);
+
+  // Dates, currencies and tax treatments never mix. The latest approval of a date is the next baseline.
+  // Line IDs are random, so several same-day invoices show that approval order decides.
+  for (const number of ['P-3C', 'P-3D', 'P-3E', 'P-3F', 'P-3B']) await buy(number, '2026-11-03', '10', '25.00');
+  expect(await find('P-3B')).toMatchObject({ comparison: { baseline: { invoiceNumber: 'P-2' } } });
+  await buy('P-LKR', '2026-11-04', '10', '9000.00', { currency: 'LKR' });
+  await buy('P-TAX', '2026-11-05', '10', '50.00', {}, { taxTreatment: 'nonrecoverable' });
+  await buy('P-FREE', '2026-11-06', '10', '0.00');
+  await buy('P-7', '2026-11-07', '10', '10.00');
+  for (const number of ['P-LKR', 'P-TAX']) expect(await find(number)).toMatchObject({ reason: 'missing_baseline', comparison: null });
+  expect(await find('P-FREE')).toMatchObject({ comparison: { baseline: { invoiceNumber: 'P-3B' }, changePct: '-100.00' } });
+  expect(await find('P-7')).toMatchObject({ reason: 'zero_baseline', comparison: null });
+
+  const path = '/price-observations';
+  status(await request('GET', route(path)), 401);
+  status(await request('GET', route(path), foreignOwner), 404);
+  const foreign = status(await request('GET', route(path + '?productId=' + rice, foreignTenant), foreignOwner), 200);
+  expect(foreign.json()).toEqual({ items: [], nextCursor: null });
+  status(await request('GET', route(path + '?after=' + first.items[0]!.lineId, foreignTenant), foreignOwner), 422);
+  for (const query of ['after=' + randomUUID(), 'from=2026-13-01', 'currency=EUR', 'tenantId=' + foreignTenant]) {
+    status(await request('GET', route(path + '?' + query), viewer), 422);
+  }
+
+  // Pages keep their order, repeat nothing and compare across the page boundary.
+  const many = await startDraft();
+  const wide = draftFor('P-WIDE', '2026-10-01', '1', '100.00');
+  status(await request('PUT', documentPath(many) + '/draft', reviewer, { expectedRevision: 1,
+    draft: { ...wide, lines: Array.from({ length: 100 }, () => ({ ...wide.lines[0], subtotal: '1.00' })) } }), 200);
+  await decide(many, 2);
+  const page = await prices();
+  expect(page.items).toHaveLength(100);
+  expect(page.nextCursor).toBe(page.items[99]!.lineId);
+  const rest = await prices('&after=' + page.nextCursor);
+  expect(rest.nextCursor).toBeNull();
+  expect(new Set([...page.items, ...rest.items].map(item => item.lineId)).size).toBe(112);
+  expect(await find('P-1')).toMatchObject({ comparison: { baseline: { invoiceNumber: 'P-WIDE', unitCost: '1.000000' }, changePct: '100.00' } });
+});

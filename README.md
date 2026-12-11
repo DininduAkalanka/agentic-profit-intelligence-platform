@@ -380,6 +380,7 @@ The authoritative machine-readable contract is [`packages/contracts/v1/openapi.j
 | GET | `/tenants/{tenantId}/members` | List members | Implemented |
 | PATCH | `/tenants/{tenantId}/members/{memberId}` | Change membership | Implemented |
 | GET | `/tenants/{tenantId}/suppliers` | List suppliers | Implemented |
+| GET | `/tenants/{tenantId}/price-observations` | List approved prices with the last earlier price | Implemented |
 | GET | `/tenants/{tenantId}/unit-mappings` | List current pack sizes | Implemented |
 | POST | `/tenants/{tenantId}/unit-mappings` | Add or correct a pack size | Implemented |
 | POST | `/tenants/{tenantId}/documents` | Create manual review draft | Implemented for synthetic local review |
@@ -594,6 +595,12 @@ A file can hold up to 2 MiB and 2,000 rows. One error rejects the whole file, an
 ### Pack sizes
 
 A reviewer can record how much one pack of a supplier's product holds, such as a 10 kg bag, and where that size is stated. Open "Suppliers and products", add the pack size, then choose it as the unit on an invoice line. Sizes are never edited: saving the same pack name with another amount adds a version. Approved invoices keep the version they used.
+
+### Price history
+
+Open "Price history" on the invoice screen to see what each approved purchase cost per unit. Every member can read it. Each price is compared with the last purchase on an earlier date that has the same supplier, product, currency and tax treatment. Purchases on the same date are not compared with each other.
+
+An increase of 5% or more is highlighted. The extra cost is an estimate: the price difference times the quantity bought. Prices are calculated from the approved invoices on every read, so a backdated invoice or an amendment updates the later comparisons. The list starts with the newest invoice date.
 
 ### Export approved invoices
 

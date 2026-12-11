@@ -283,3 +283,55 @@ test('a CSV file shows its errors, then imports after a repeat warning', async (
   expect(new Set(calls.map(call => call.key)).size).toBe(3);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
+
+for (const role of ['reviewer', 'viewer']) test('price history explains each change to a ' + role, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const product = { id: '00000000-0000-4000-8000-000000000004', name: 'Synthetic rice', baseUnit: 'kg' };
+  const entry = (invoiceNumber: string, date: string, unitCost: string) => ({ lineId: invoiceNumber, invoiceId: documentId, invoiceNumber, date, unitCost,
+    supplier: { id: 's', name: 'Synthetic supplier' }, product, currency: 'USD', baseUnit: 'kg', taxTreatment: 'recoverable', reason: 'missing_baseline', comparison: null });
+  const queries: string[] = [];
+  let listed = 0;
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    let json: unknown = { items: [], nextCursor: null };
+    if (url.pathname === '/api/v1/tenants') json = { items: [{ id: tenant, name: 'Synthetic workspace', role }], nextCursor: null };
+    if (url.pathname === root + '/products') json = { items: [product], nextCursor: null };
+    if (url.pathname === root + '/documents') listed += 1;
+    if (url.pathname === documentPath) {
+      json = { documentId, invoiceNumber: 'INV-1', revision: 1, state: 'needs_review', approvedRevision: null,
+        draft: null, approvedDraft: null, validation: { reason: 'incomplete_draft', difference: null } };
+    }
+    if (url.pathname === root + '/price-observations') {
+      queries.push(url.search);
+      json = url.searchParams.has('after') ? { items: [entry('INV-1', '2026-11-01', '2.000000')], nextCursor: null }
+        : { items: [{ ...entry('INV-2', '2026-11-03', '2.400000'), reason: null, comparison: {
+          baseline: entry('INV-1', '2026-11-01', '2.000000'), changePct: '20.00', estimatedImpact: '12.00', increaseAlert: true } }], nextCursor: 'INV-2' };
+    }
+    await route.fulfill({ json });
+  });
+  await page.goto('/invoices');
+  await page.getByLabel('Synthetic session token').fill('synthetic-ui-fixture');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByText('Price history', { exact: true }).click();
+  await page.getByLabel('Price product').selectOption({ label: 'Synthetic rice' });
+  await page.getByRole('button', { name: 'Show prices' }).click();
+  const items = page.getByRole('list', { name: 'Prices' }).getByRole('listitem');
+  await expect(items.first()).toContainText('USD 2.40 per kg');
+  await expect(items.first()).toContainText('Up 20.00%');
+  await expect(items.first()).toContainText('Estimated extra cost for this purchase: USD 12.00');
+  await expect(items.first()).toContainText('Before: USD 2.00 per kg on 2026-11-01');
+  await page.getByRole('button', { name: 'More prices' }).click();
+  await expect(items.nth(1)).toContainText('No earlier purchase to compare.');
+  expect(queries).toEqual(['?productId=' + product.id, '?productId=' + product.id + '&after=INV-2']);
+  expect(listed).toBe(role === 'viewer' ? 0 : 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.screenshot({ path: testInfo.outputPath('price-history.png'), fullPage: true });
+  const source = items.nth(1).getByRole('button', { name: 'invoice INV-1' });
+  if (role === 'viewer') {
+    await expect(source).toHaveCount(0);
+  } else {
+    await source.click();
+    await expect(page.getByLabel('Invoice number')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show prices' })).toBeHidden();
+  }
+});

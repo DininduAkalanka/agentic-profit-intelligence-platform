@@ -1,3 +1,4 @@
+import type { Decimal } from 'decimal.js';
 import { currencyScale, decimalText, type BaseUnit, type ComparisonResult, type Invoice, type Line } from '@profitguard/contracts';
 import { Exact, Review, reviewReason, withinStorageRange } from './amounts.ts';
 import { readInvoice, reconcile } from './reconcile.ts';
@@ -38,6 +39,26 @@ function observation(invoice: Invoice, lineId: string) {
   return { line, quantity, difference: totals.difference, cost: new Exact(totals.lines[lineIndex]!.comparableCost) };
 }
 
+type Currency = keyof typeof currencyScale;
+type CostText = { netCost: string; baseQuantity: string };
+type Basis = { cost: Decimal; quantity: Decimal };
+const basis = ({ netCost, baseQuantity }: CostText): Basis => ({ cost: new Exact(netCost), quantity: new Exact(baseQuantity) });
+const perUnit = ({ cost, quantity }: Basis) => withinStorageRange(cost.div(quantity).toDP(6)).toFixed(6);
+
+// Compare fractions with exact products. Rounding is confined to returned display fields.
+function compare(prior: Basis, now: Basis, currency: Currency, thresholdPct: string) {
+  if (prior.cost.isZero()) throw new Review('zero_baseline');
+  const baselineProduct = prior.cost.times(now.quantity);
+  const delta = now.cost.times(prior.quantity).minus(baselineProduct);
+  const pctNumerator = delta.times(100);
+  const scale = currencyScale[currency];
+  return {
+    changePct: pctNumerator.div(baselineProduct).toFixed(2),
+    estimatedImpact: withinStorageRange(delta.div(prior.quantity).toDP(scale)).toFixed(scale),
+    increaseAlert: delta.gt(0) && pctNumerator.gte(baselineProduct.times(thresholdPct)),
+  };
+}
+
 /** Caller supplies the active, authorized revisions and a candidate earlier baseline.
  * History selection, membership and persistence belong to the application service. */
 export function comparePurchases(baselineInput: unknown, baselineLineId: string,
@@ -52,27 +73,38 @@ export function comparePurchases(baselineInput: unknown, baselineLineId: string,
     if (baseline.date! >= current.date! || baseline.revisionId === current.revisionId) throw new Review('baseline_not_earlier');
     if (prior.line.productId !== now.line.productId || prior.line.baseUnit !== now.line.baseUnit ||
         prior.line.taxTreatment !== now.line.taxTreatment) throw new Review('different_basis');
-    if (prior.cost.isZero()) throw new Review('zero_baseline');
-
-    // Compare fractions with exact products. Rounding is confined to returned display fields.
-    const baselineProduct = prior.cost.times(now.quantity);
-    const delta = now.cost.times(prior.quantity).minus(baselineProduct);
-    const pctNumerator = delta.times(100);
     const currency = current.currency!;
+    const { changePct, estimatedImpact, increaseAlert } = compare(prior, now, currency, thresholdPct);
     const costBasis = (o: typeof prior) => ({ netCost: o.cost.toFixed(currencyScale[currency]), baseQuantity: o.quantity.toFixed() });
-    const estimatedImpact = withinStorageRange(delta.div(prior.quantity).toDP(currencyScale[currency]));
-    const unitCost = (o: typeof prior) => withinStorageRange(o.cost.div(o.quantity).toDP(6)).toFixed(6);
     return { reason: null, comparison: {
       baselineRevisionId: baseline.revisionId, currentRevisionId: current.revisionId,
       baselineLineId, currentLineId, baseUnit: now.line.baseUnit!, currency,
       baselineCostBasis: costBasis(prior), currentCostBasis: costBasis(now),
-      baselineUnitCost: unitCost(prior), currentUnitCost: unitCost(now),
-      changePct: pctNumerator.div(baselineProduct).toFixed(2),
-      estimatedImpact: estimatedImpact.toFixed(currencyScale[currency]),
-      increaseAlert: delta.gt(0) && pctNumerator.gte(baselineProduct.times(thresholdPct)),
+      baselineUnitCost: perUnit(prior), currentUnitCost: perUnit(now),
+      changePct, estimatedImpact, increaseAlert,
       baselineReconciliationDifference: prior.difference, currentReconciliationDifference: now.difference,
     } };
   } catch (error) {
     return { comparison: null, reason: reviewReason(error) };
+  }
+}
+
+/** Compares two stored costs that the caller has already matched on the same basis. */
+export function compareCosts(baseline: CostText | null, current: CostText, currency: Currency, thresholdPct = '5') {
+  try {
+    if (!baseline) throw new Review('missing_baseline');
+    return { reason: null, comparison: compare(basis(baseline), basis(current), currency, thresholdPct) };
+  } catch (error) {
+    return { reason: reviewReason(error), comparison: null };
+  }
+}
+
+/** The price of one base unit, or null when it is too large to display. */
+export function unitCost(cost: CostText) {
+  try {
+    return perUnit(basis(cost));
+  } catch (error) {
+    reviewReason(error);
+    return null;
   }
 }

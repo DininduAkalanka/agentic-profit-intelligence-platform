@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CsvImport, type ImportOutcome } from './csv-import';
 import { DraftEditor } from './draft-editor';
+import { PriceHistory, type Price } from './price-history';
 import {
   ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
   type BaseUnit, type Currency, type Draft, type Invoice, type Pack, type PackInput, type Page, type Product, type Summary, type Supplier, type Workspace,
@@ -146,6 +147,8 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
   const [stale, setStale] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [editEpoch, setEditEpoch] = useState(0);
+  const [approvals, setApprovals] = useState(0);
+  const priceCard = useRef<HTMLDetailsElement>(null);
   const [action, setAction] = useState<ReviewAction | null>(null);
   const [reason, setReason] = useState('');
   const [reviewError, setReviewError] = useState('');
@@ -226,13 +229,11 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
 
   async function chooseWorkspace(selected: Workspace, documentId?: string) {
     const path = tenantPath(selected.id);
-    const [suppliers, products, page] = selected.role === 'viewer'
-      ? [emptyPage, emptyPage, emptyPage]
-      : await Promise.all([
-        api<Page<Supplier>>(token.current, path + '/suppliers'),
-        api<Page<Product>>(token.current, path + '/products'),
-        api<Page<Summary>>(token.current, path + '/documents'),
-      ]);
+    const [suppliers, products, page] = await Promise.all([
+      api<Page<Supplier>>(token.current, path + '/suppliers'),
+      api<Page<Product>>(token.current, path + '/products'),
+      selected.role === 'viewer' ? emptyPage : api<Page<Summary>>(token.current, path + '/documents'),
+    ]);
     setWorkspace(selected);
     setCatalog({ suppliers, products });
     setDocuments(page);
@@ -363,6 +364,16 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     return outcome;
   }
 
+  async function loadPrices(filter: string, cursor: string | null) {
+    if (!workspace) return null;
+    let page: Page<Price> | null = null;
+    const query = [filter, cursor && 'after=' + encodeURIComponent(cursor)].filter(Boolean).join('&');
+    await run(async () => {
+      page = await api<Page<Price>>(token.current, tenantPath(workspace.id) + '/price-observations' + (query && '?' + query));
+    });
+    return page as Page<Price> | null;
+  }
+
   function openRecord(documentId: string) {
     if (!workspace) return;
     void run(async () => {
@@ -414,6 +425,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       const saved = await api<Invoice>(token.current, path, { method: 'POST', body, key: reviewKey.current.key });
       reviewKey.current = null;
       saveRecord(saved);
+      if (action === 'approve') setApprovals(value => value + 1);
       setNotice(action === 'approve' ? 'Invoice approved.' : action === 'reject' ? 'Draft rejected.' : 'Amendment draft created.');
     }, caught => {
       if (caught instanceof ApiFailure && caught.code === 'revision_conflict') {
@@ -481,6 +493,18 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
             <button type="button" className="invoice-button" onClick={disconnect} disabled={inhibited}>Disconnect</button>
             {!workspaces.items.length && <WorkspaceForm disabled={busy} submit={createWorkspace} />}
           </section>
+          {workspace && <details ref={priceCard} className="invoice-card invoice-catalog invoice-prices-card">
+            <summary>Price history</summary>
+            <PriceHistory key={workspace.id + '/' + approvals} suppliers={catalog.suppliers.items} products={catalog.products.items}
+              disabled={busy} load={loadPrices} onOpen={canReview ? invoiceId => {
+                if (dirty) {
+                  setError('Save or discard your changes before opening another invoice.');
+                  return;
+                }
+                if (priceCard.current) priceCard.current.open = false;
+                openRecord(invoiceId);
+              } : null} />
+          </details>}
           {workspace?.role === 'viewer' && <section className="invoice-card">
             <h2>Invoice review access</h2>
             <p className="invoice-muted">Reviewing manual drafts requires reviewer access in this workspace.</p>
