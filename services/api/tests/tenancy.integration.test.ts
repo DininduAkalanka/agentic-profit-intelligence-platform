@@ -4,11 +4,11 @@ import pg from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { SignJWT } from 'jose';
 import type { LightMyRequestResponse } from 'fastify';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { comparePurchases } from '../../../packages/financial-domain/src/index.ts';
 import { invoiceSchema } from '../../../packages/contracts/src/schemas.ts';
 import { createApp } from '../src/app.js';
-import { TenantAccess, type TenantSettings } from '../src/tenancy/access.js';
+import { TENANCY, TenantAccess, type TenantSettings } from '../src/tenancy/access.js';
 
 const issuer = 'https://identity.example.test/auth/v1';
 const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -319,4 +319,48 @@ it('round-trips the original money and quantities through Prisma and rejects cro
   }
   const [prev,next] = docs;
   expect(comparePurchases(prev,prev!.lines[0]!.id,next,next!.lines[0]!.id)).toMatchObject({ comparison:{ changePct:'5.01',increaseAlert:true,estimatedImpact:'10.01' } });
+});
+
+it('separates permanent faults from outages and logs only safe metadata', async () => {
+  const lines: string[] = [];
+  const spy = vi.spyOn(console, 'error').mockImplementation((...parts: unknown[]) => { lines.push(parts.join(' ')); });
+  const service = new TenantAccess(settings);
+  const identity = await service.authenticate(tokenA);
+  const secret = 'SENTINEL-private-value';
+  try {
+    const run = (work: Parameters<typeof service.transact>[2]) => service.transact(identity,a,work);
+    await expect(run(tx => tx.$queryRawUnsafe("SELECT '" + secret + "' FROM missing_table"))).rejects.toMatchObject({ status:500 });
+    await expect(run(tx => tx.$queryRaw`SELECT ${'a\u0000b'}::text`)).rejects.toMatchObject({ status:500 });
+    await expect(run(tx => tx.auditEvent.findMany())).rejects.toMatchObject({ status:500 });
+    await expect(run(async () => { throw new TypeError(secret); })).rejects.toMatchObject({ status:500 });
+    for (const state of ['40001','40P01','55P03','57014']) {
+      await expect(run(tx => tx.$executeRawUnsafe("DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE='" + state + "'; END $$"))).rejects.toMatchObject({ status:503 });
+    }
+    await expect(run(async tx => {
+      const [row] = await tx.$queryRaw<{ pid:number }[]>`SELECT pg_backend_pid() AS pid`;
+      await owner.query('SELECT pg_terminate_backend($1)',[row!.pid]).catch(() => {});
+      await restricted.query('SELECT pg_terminate_backend($1)',[row!.pid]);
+      await new Promise(resolve => setTimeout(resolve,100));
+      return tx.$queryRaw`SELECT 1::int`;
+    })).rejects.toMatchObject({ status:503 });
+
+    const real = app.get<TenantAccess>(TENANCY);
+    const broken = vi.spyOn(real,'transact').mockImplementation(() => service.transact(identity,a,
+      tx => tx.$queryRawUnsafe("SELECT '" + secret + "' FROM missing_table")) as never);
+    const response = status(await api('POST','/tenants/' + a + '/suppliers?x=' + secret,tokenA,{ name:secret }),500);
+    broken.mockRestore();
+    const body = response.json<{ traceId:string }>();
+    expect(body).toMatchObject({ code:'internal_error',retryable:false });
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0]!)).toMatchObject({ event:'request_failed',traceId:body.traceId,status:500,code:'internal_error',
+      method:'POST',route:'/api/v1/tenants/:tenantId/suppliers',error:'PrismaClientKnownRequestError',reason:'42P01' });
+    for (const text of [lines[0]!,response.body]) for (const hidden of [secret,a,tokenA.slice(7),'missing_table']) expect(text).not.toContain(hidden);
+  } finally { spy.mockRestore(); await service.onModuleDestroy(); }
+});
+
+it('reports readiness from the database and rejects text it cannot store as invalid input', async () => {
+  expect(status(await app.inject({ method:'GET',url:'/api/v1/health/ready' }),200).json()).toEqual({ status:'ready' });
+  for (const body of [{ name:'a\u0000b',timezone:'UTC',currency:'USD' },{ name:'a',timezone:'a\u0000b',currency:'USD' }]) {
+    expect(status(await api('POST','/tenants',tokenA,body),422).json().code).toBe('invalid_request');
+  }
 });

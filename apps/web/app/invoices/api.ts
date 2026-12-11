@@ -73,6 +73,7 @@ export function message(error: unknown) {
     case 413: return 'The draft exceeds the allowed request size.';
     case 422: return validationMessages[error.code ?? ''] ?? 'Review the saved fields and totals before trying again.';
     case 429: return 'The local API is busy. Wait a moment and retry.';
+    case 500: return 'The server could not complete this action, and retrying will not help. Reload the latest revision.';
     default: return 'The invoice API is temporarily unavailable. Retry the same action.';
   }
 }

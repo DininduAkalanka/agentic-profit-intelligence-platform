@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Body, Controller, Get, UseGuards, UseFilters, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, UseGuards, HttpCode, Inject, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { failure, TENANCY, TenantAccess } from './access.js';
 
-import { Actor, SessionGuard, ProblemFilter } from './guard.js';
+import { Actor, SessionGuard } from './guard.js';
 import type { Identity } from './session.js';
 
 import { id, pagination, workspaceInput, inviteInput, acceptInput, memberChange } from '@profitguard/contracts/tenancy';
@@ -18,7 +18,6 @@ function page<T extends { id: string }>(rows: T[]) {
 function digest(token: string) { return createHash('sha256').update(token).digest('hex'); }
 
 @UseGuards(SessionGuard)
-@UseFilters(ProblemFilter)
 @Controller()
 export class TenantController {
   constructor(@Inject(TENANCY) private readonly access: TenantAccess) {}

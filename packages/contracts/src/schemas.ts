@@ -56,6 +56,7 @@ export const comparisonResultSchema = z.union([
 export type ComparisonResult = z.infer<typeof comparisonResultSchema>;
 
 export const healthSchema = z.strictObject({ status: z.literal('ok') });
+export const readinessSchema = z.strictObject({ status: z.literal('ready') });
 export const mockSchema = z.strictObject({
   source: z.literal('synthetic'), invoice_number: z.string().min(1).max(80), due_date: z.null(),
 });

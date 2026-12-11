@@ -85,6 +85,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Dependency unavailable",
             "content": {
@@ -123,6 +133,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CreatedWorkspace"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -167,8 +187,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -279,6 +329,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Dependency unavailable",
             "content": {
@@ -331,6 +391,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Verified session required",
             "content": {
@@ -371,8 +441,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -484,6 +584,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Dependency unavailable",
             "content": {
@@ -528,6 +638,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Verified session required",
             "content": {
@@ -568,8 +688,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -680,6 +830,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Dependency unavailable",
             "content": {
@@ -743,6 +903,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Verified session required",
             "content": {
@@ -783,8 +953,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -895,6 +1095,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Dependency unavailable",
             "content": {
@@ -947,6 +1157,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Verified session required",
             "content": {
@@ -987,8 +1207,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1099,6 +1349,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Dependency unavailable",
             "content": {
@@ -1151,6 +1411,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Verified session required",
             "content": {
@@ -1191,8 +1461,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1313,6 +1613,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Dependency unavailable",
             "content": {
@@ -1337,6 +1647,35 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health/ready": {
+      "get": {
+        "operationId": "getReadiness",
+        "x-implementation-status": "implemented",
+        "description": "Checks that the API can reach its database with the restricted role. Results are shared for up to one second.",
+        "responses": {
+          "200": {
+            "description": "Ready for tenant requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable or not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -1433,6 +1772,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Dependency unavailable",
             "content": {
@@ -1505,6 +1854,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Verified session required",
             "content": {
@@ -1545,8 +1904,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid draft request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1658,6 +2047,16 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Dependency unavailable",
             "content": {
@@ -1719,6 +2118,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Verified session required",
             "content": {
@@ -1759,8 +2168,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1841,6 +2280,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Verified session required",
             "content": {
@@ -1881,8 +2330,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1963,6 +2442,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Verified session required",
             "content": {
@@ -2003,8 +2492,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2085,6 +2604,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Verified session required",
             "content": {
@@ -2125,8 +2654,38 @@
               }
             }
           },
+          "413": {
+            "description": "Request body too large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported content type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2164,12 +2723,14 @@
           "name": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 120
+            "maxLength": 120,
+            "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
           },
           "timezone": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 64
+            "maxLength": 64,
+            "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
           },
           "currency": {
             "type": "string",
@@ -2219,7 +2780,8 @@
                 "name": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 120
+                  "maxLength": 120,
+                  "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
                 },
                 "role": {
                   "type": "string",
@@ -2553,7 +3115,8 @@
                 "name": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 120
+                  "maxLength": 120,
+                  "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
                 }
               },
               "required": [
@@ -2612,7 +3175,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 80,
-                    "pattern": "^[^\\p{Cc}]+$"
+                    "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
                   },
                   {
                     "type": "null"
@@ -2905,7 +3468,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
-            "pattern": "^[^\\p{Cc}]+$"
+            "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
           }
         },
         "required": [
@@ -2927,7 +3490,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
-            "pattern": "^[^\\p{Cc}]+$"
+            "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
           }
         },
         "required": [
@@ -2976,7 +3539,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 80,
-                "pattern": "^[^\\p{Cc}]+$"
+                "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
               },
               {
                 "type": "null"
@@ -3006,7 +3569,7 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 80,
-                        "pattern": "^[^\\p{Cc}]+$"
+                        "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
                       },
                       {
                         "type": "null"
@@ -3364,7 +3927,7 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 80,
-                      "pattern": "^[^\\p{Cc}]+$"
+                      "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
                     },
                     {
                       "type": "null"
@@ -3409,7 +3972,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "pattern": "^[^\\p{Cc}]+$"
+            "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
           }
         },
         "required": [
@@ -3425,7 +3988,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "pattern": "^[^\\p{Cc}]+$"
+            "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
           },
           "id": {
             "type": "string",
@@ -3447,7 +4010,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "pattern": "^[^\\p{Cc}]+$"
+            "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
           },
           "baseUnit": {
             "type": "string",
@@ -3474,7 +4037,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "pattern": "^[^\\p{Cc}]+$"
+            "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
           },
           "baseUnit": {
             "type": "string",
@@ -3513,7 +4076,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 120,
-                  "pattern": "^[^\\p{Cc}]+$"
+                  "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
                 },
                 "baseUnit": {
                   "type": "string",
@@ -3565,6 +4128,20 @@
           "status": {
             "type": "string",
             "const": "ok"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "Readiness": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ready"
           }
         },
         "required": [

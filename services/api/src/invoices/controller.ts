@@ -1,11 +1,11 @@
 import type { FastifyReply } from 'fastify';
 import type { z } from 'zod';
-import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Res, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import { manualRequestSchema } from '@profitguard/contracts';
 import { amendment, decision, draftSave, exportPagination, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
 import { id } from '@profitguard/contracts/tenancy';
 import { failure, TENANCY, TenantAccess } from '../tenancy/access.js';
-import { Actor, ProblemFilter, SessionGuard } from '../tenancy/guard.js';
+import { Actor, SessionGuard } from '../tenancy/guard.js';
 import type { Identity } from '../tenancy/session.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { exportInvoices } from './export.js';
@@ -29,7 +29,6 @@ async function uniqueName<T>(code: string, create: () => Promise<T>) {
 const tenantId = (value: string) => parse(id, value).toLowerCase();
 
 @UseGuards(SessionGuard)
-@UseFilters(ProblemFilter)
 @Controller('tenants/:tenantId')
 export class ManualInvoiceController {
   constructor(@Inject(TENANCY) private readonly access: TenantAccess) {}

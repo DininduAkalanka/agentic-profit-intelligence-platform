@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { decimalText } from './schemas.ts';
-import { id, pagination } from './tenancy.ts';
+import { id, pagination, printable } from './tenancy.ts';
 
 export const baseUnit = z.enum(['g', 'kg', 'mL', 'L', 'each']);
 const money = decimalText.regex(/^(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,2})?$/).nullable();
 const canonicalId = id.toLowerCase();
-const name = z.string().trim().min(1).max(120).regex(/^[^\p{Cc}]+$/u);
-const invoiceNumber = z.string().trim().min(1).max(80).regex(/^[^\p{Cc}]+$/u);
-const reason = z.string().trim().min(1).max(500).regex(/^[^\p{Cc}]+$/u);
+const name = z.string().trim().min(1).max(120).regex(printable);
+const invoiceNumber = z.string().trim().min(1).max(80).regex(printable);
+const reason = z.string().trim().min(1).max(500).regex(printable);
 const revision = z.number().int().min(1).max(2147483647);
 const state = z.enum(['needs_review', 'approved', 'rejected']);
 
