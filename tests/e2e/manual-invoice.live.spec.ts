@@ -115,6 +115,13 @@ test('manual invoice against a disposable local database', async ({ page }, test
   await expect(page.getByText('Approved', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('manual-invoice-approved.png'), fullPage: true });
 
+  await page.getByText('Price history', { exact: true }).click();
+  await page.getByRole('button', { name: 'Show prices' }).click();
+  const prices = page.getByRole('list', { name: 'Prices' }).getByRole('listitem');
+  await expect(prices).toHaveCount(2);
+  await expect(prices.filter({ hasText: 'USD 2.00 per kg' })).toContainText('No earlier purchase to compare.');
+  await page.getByText('Price history', { exact: true }).click();
+
   await page.getByRole('button', { name: 'Start amendment' }).click();
   await dialog.getByLabel('Reason').fill('Verify an alternative synthetic entry.');
   await dialog.getByRole('button', { name: 'Confirm amendment' }).click();
