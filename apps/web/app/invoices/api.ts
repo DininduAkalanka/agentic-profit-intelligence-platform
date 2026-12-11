@@ -67,6 +67,8 @@ export function message(error: unknown) {
     case 404: return 'This record is unavailable in the selected workspace.';
     case 409:
       if (error.code === 'duplicate_invoice') return 'An approved invoice already has this supplier, reference and total.';
+      if (error.code === 'duplicate_supplier') return 'A supplier with this name already exists. Choose it from the supplier list.';
+      if (error.code === 'duplicate_product') return 'A product with this name already exists. Choose it from the product list.';
       return 'The request conflicts with a saved change. Reload the latest revision before editing again.';
     case 413: return 'The draft exceeds the allowed request size.';
     case 422: return validationMessages[error.code ?? ''] ?? 'Review the saved fields and totals before trying again.';

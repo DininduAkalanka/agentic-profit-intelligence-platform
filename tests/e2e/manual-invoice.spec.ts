@@ -66,3 +66,30 @@ test('stale edits reload the saved revision before another approval attempt', as
   } }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(768);
 });
+
+test('a repeated supplier or product name explains the conflict and keeps the entry', async ({ page }) => {
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (route.request().method() === 'POST') {
+      const code = path.endsWith('/suppliers') ? 'duplicate_supplier' : 'duplicate_product';
+      await route.fulfill({ status: 409, json: { code } });
+    } else {
+      await route.fulfill({ json: path === '/api/v1/tenants'
+        ? { items: [{ id: tenant, name: 'Synthetic workspace', role: 'owner' }], nextCursor: null }
+        : { items: [], nextCursor: null } });
+    }
+  });
+  await page.goto('/invoices');
+  await page.getByLabel('Synthetic session token').fill('synthetic-ui-fixture');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByText('Suppliers and products', { exact: true }).click();
+  const supplier = page.getByLabel('Supplier name');
+  await supplier.fill('Synthetic supplier');
+  await page.getByRole('button', { name: 'Add supplier' }).click();
+  await expect(page.locator('.invoice-alert')).toContainText('supplier with this name already exists');
+  await expect(supplier).toHaveValue('Synthetic supplier');
+  await page.getByLabel('Product name').fill('Synthetic rice');
+  await page.getByLabel('Product base unit').selectOption('kg');
+  await page.getByRole('button', { name: 'Add product' }).click();
+  await expect(page.locator('.invoice-alert')).toContainText('product with this name already exists');
+});

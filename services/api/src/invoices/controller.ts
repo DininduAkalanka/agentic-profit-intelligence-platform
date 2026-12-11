@@ -7,6 +7,7 @@ import { id } from '@profitguard/contracts/tenancy';
 import { failure, TENANCY, TenantAccess } from '../tenancy/access.js';
 import { Actor, ProblemFilter, SessionGuard } from '../tenancy/guard.js';
 import type { Identity } from '../tenancy/session.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { exportInvoices } from './export.js';
 import { amendInvoice, createDocument, decideDocument, listDocuments, readDocument, requireReviewer, saveDocument } from './review.js';
 
@@ -14,6 +15,15 @@ function parse<T>(schema: z.ZodType<T>, value: unknown) {
   const parsed = schema.safeParse(value);
   if (!parsed.success) throw failure(422, 'invalid_request');
   return parsed.data;
+}
+
+async function uniqueName<T>(code: string, create: () => Promise<T>) {
+  try {
+    return await create();
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw failure(409, code);
+    throw error;
+  }
 }
 
 const tenantId = (value: string) => parse(id, value).toLowerCase();
@@ -103,7 +113,8 @@ export class ManualInvoiceController {
     const { name } = parse(supplierCreate, input);
     return this.access.transact(actor, scope, async tx => {
       await requireReviewer(tx, true);
-      return tx.supplier.create({ data: { tenantId: scope, name }, select: { id: true, name: true } });
+      return uniqueName('duplicate_supplier', () =>
+        tx.supplier.create({ data: { tenantId: scope, name }, select: { id: true, name: true } }));
     });
   }
 
@@ -124,7 +135,8 @@ export class ManualInvoiceController {
     const data = parse(productCreate, input);
     return this.access.transact(actor, scope, async tx => {
       await requireReviewer(tx, true);
-      return tx.product.create({ data: { tenantId: scope, ...data }, select: { id: true, name: true, baseUnit: true } });
+      return uniqueName('duplicate_product', () =>
+        tx.product.create({ data: { tenantId: scope, ...data }, select: { id: true, name: true, baseUnit: true } }));
     });
   }
 }
