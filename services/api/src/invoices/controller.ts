@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Patch, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import { manualRequestSchema } from '@profitguard/contracts';
 import { amendment, decision, distinctInput, draftSave, exportPagination, importQuery, packCreate, packPagination, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
+import { dashboardQuery } from '@profitguard/contracts/dashboard';
 import { alertDecision, alertQuery, priceQuery } from '@profitguard/contracts/prices';
 import { id } from '@profitguard/contracts/tenancy';
 import { failure, TENANCY, TenantAccess } from '../tenancy/access.js';
@@ -12,6 +13,7 @@ import type { Identity } from '../tenancy/session.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { exportInvoices } from './export.js';
 import { decideAlert, listAlerts } from './alerts.js';
+import { readDashboard } from './dashboard.js';
 import { createPack, listPacks } from './packs.js';
 import { listPrices } from './prices.js';
 import { amendInvoice, createDocument, decideDocument, listDocuments, markDistinct, readDocument, requireReviewer, saveDocument } from './review.js';
@@ -155,6 +157,13 @@ export class ManualInvoiceController {
     const scope = tenantId(tenant);
     const filter = parse(priceQuery, query);
     return this.access.transact(actor, scope, tx => listPrices(tx, scope, filter));
+  }
+
+  @Get('dashboard')
+  dashboard(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Query() query: unknown) {
+    const scope = tenantId(tenant);
+    const filter = parse(dashboardQuery, query);
+    return this.access.transact(actor, scope, tx => readDashboard(tx, scope, filter));
   }
 
   @Get('alerts')

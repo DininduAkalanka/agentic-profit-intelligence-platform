@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { CsvImport, type ImportOutcome } from './csv-import';
 import { DraftEditor } from './draft-editor';
 import { DuplicateNotice } from './duplicate-notice';
+import { Overview, type Dashboard } from './overview';
 import { PriceAlerts, type Alert, type AlertDecision, type AlertStatus } from './price-alerts';
 import { PriceHistory, type Price } from './price-history';
 import {
@@ -152,6 +153,10 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
   const [approvals, setApprovals] = useState(0);
   const priceCard = useRef<HTMLDetailsElement>(null);
   const alertCard = useRef<HTMLDetailsElement>(null);
+  const invoicePanel = useRef<HTMLDivElement>(null);
+  const overviewRequest = useRef(0);
+  const overviewFilter = useRef('');
+  const [overview, setOverview] = useState<{ data: Dashboard | null; stale: boolean }>({ data: null, stale: false });
   const [alerts, setAlerts] = useState<{ status: AlertStatus; page: Page<Alert> }>({ status: 'open', page: emptyPage });
   const [action, setAction] = useState<ReviewAction | null>(null);
   const [distinctFrom, setDistinctFrom] = useState<Duplicate | null>(null);
@@ -241,6 +246,9 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       api<Page<Alert>>(token.current, path + '/alerts?status=open'),
     ]);
     setWorkspace(selected);
+    overviewFilter.current = '';
+    setOverview({ data: null, stale: false });
+    void refreshOverview(selected.id);
     setAlerts({ status: 'open', page: open });
     setCatalog({ suppliers, products });
     setDocuments(page);
@@ -248,6 +256,20 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     setDirty(false);
     setStale(false);
     if (documentId && selected.role !== 'viewer') saveRecord(await api<Invoice>(token.current, documentPath(selected.id, documentId) + '/draft'));
+  }
+
+  // The figures load beside the rest of the screen, so a slow or failed summary never blocks invoice work.
+  async function refreshOverview(tenantId = workspace?.id) {
+    if (!tenantId) return;
+    const request = ++overviewRequest.current;
+    try {
+      const data = await api<Dashboard>(token.current, tenantPath(tenantId) + '/dashboard' + (overviewFilter.current && '?' + overviewFilter.current));
+      if (request === overviewRequest.current) setOverview({ data, stale: false });
+    } catch (caught) {
+      if (request !== overviewRequest.current) return;
+      setOverview(previous => ({ ...previous, stale: true }));
+      if (token.current && caught instanceof ApiFailure && caught.status === 401) setExpired(true);
+    }
   }
 
   async function connect(event: FormEvent) {
@@ -276,12 +298,15 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       token.current = credential;
       setExpired(false);
       await loadPacks(packSupplier.current);
+      void refreshOverview();
       setNotice(dirty ? 'Reconnected. Your unsaved changes are still here.' : 'Reconnected.');
     });
   }
 
   function disconnect() {
     token.current = '';
+    overviewRequest.current += 1;
+    setOverview({ data: null, stale: false });
     setExpired(false);
     createKey.current = null;
     reviewKey.current = null;
@@ -345,6 +370,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       const record = await api<Invoice>(token.current, documentPath(workspace.id, created.documentId) + '/draft');
       createKey.current = null;
       saveRecord(record);
+      void refreshOverview();
       setNotice('Manual draft created.');
     });
   }
@@ -361,6 +387,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       });
       importKey.current = null;
       outcome = 'done';
+      void refreshOverview();
       setDocuments(await api<Page<Summary>>(token.current, path));
       const count = result.documents.length;
       setNotice(count === 1 ? '1 draft imported. Review it before approval.' : count + ' drafts imported. Review each one before approval.');
@@ -386,6 +413,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       await api<Alert>(token.current, tenantPath(workspace.id) + '/alerts/' + encodeURIComponent(alert.lineId), {
         method: 'PATCH', body: { baselineLineId: alert.comparison.baseline.lineId, expectedVersion: alert.version, status, reason },
       });
+      void refreshOverview();
       await refreshAlerts(alerts.status);
       setNotice(status === 'acknowledged' ? 'Alert acknowledged.' : 'Alert dismissed.');
     }, caught => {
@@ -402,7 +430,10 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       return;
     }
     for (const card of [priceCard, alertCard]) if (card.current) card.current.open = false;
-    openRecord(invoiceId);
+    // On a phone, the invoice opens below the part of the page in view.
+    void openRecord(invoiceId).then(opened => {
+      if (opened) invoicePanel.current?.scrollIntoView({ block: 'start' });
+    });
   }
 
   async function loadPrices(filter: string, cursor: string | null) {
@@ -415,9 +446,9 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     return page as Page<Price> | null;
   }
 
-  function openRecord(documentId: string) {
-    if (!workspace) return;
-    void run(async () => {
+  async function openRecord(documentId: string) {
+    if (!workspace) return false;
+    return run(async () => {
       saveRecord(await api<Invoice>(token.current, documentPath(workspace.id, documentId) + '/draft'));
     });
   }
@@ -468,6 +499,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       const saved = await api<Invoice>(token.current, path, { method: 'POST', body, key: reviewKey.current.key });
       reviewKey.current = null;
       saveRecord(saved);
+      void refreshOverview();
       if (action === 'approve') {
         setApprovals(value => value + 1);
         // The approval is saved. A failed refresh must not look like a failed approval.
@@ -547,6 +579,16 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
             <button type="button" className="invoice-button" onClick={disconnect} disabled={inhibited}>Disconnect</button>
             {!workspaces.items.length && <WorkspaceForm disabled={busy} submit={createWorkspace} />}
           </section>
+          {workspace && <details className="invoice-card invoice-catalog invoice-prices-card" open={!initialDocumentId}>
+            <summary>Overview</summary>
+            <Overview key={workspace.id} data={overview.data} stale={overview.stale} suppliers={catalog.suppliers.items} disabled={busy}
+              onFilter={filter => { overviewFilter.current = filter; void refreshOverview(); }}
+              onAlerts={() => {
+                if (!alertCard.current) return;
+                alertCard.current.open = true;
+                alertCard.current.scrollIntoView({ block: 'start' });
+              }} onOpen={canReview ? openSource : null} />
+          </details>}
           {workspace && <details ref={alertCard} className="invoice-card invoice-catalog invoice-prices-card">
             <summary>Price alerts{alerts.status === 'open' && alerts.page.items.length > 0
               && ` (${alerts.page.items.length}${alerts.page.nextCursor ? '+' : ''})`}</summary>
@@ -577,7 +619,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                     {documents.items.map(item => (
                       <li key={item.documentId}>
                         <button type="button" className="invoice-queue-item" disabled={inhibited}
-                          aria-current={invoice?.documentId === item.documentId || undefined} onClick={() => openRecord(item.documentId)}>
+                          aria-current={invoice?.documentId === item.documentId || undefined} onClick={() => void openRecord(item.documentId)}>
                           <span>{item.invoiceNumber ?? 'Manual draft'}</span>
                           <small>{statusLabel(item)} · Revision {item.state === 'rejected' && item.approvedRevision !== null ? item.approvedRevision : item.revision}</small>
                         </button>
@@ -615,7 +657,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                   </details>
                 )}
               </aside>
-              <div className="invoice-panel">
+              <div className="invoice-panel" ref={invoicePanel}>
                 {!invoice ? <section className="invoice-card invoice-empty">
                   <h2>{canReview ? 'Open a draft to begin' : 'Open an invoice to review'}</h2>
                   <p className="invoice-muted">{canReview
@@ -625,7 +667,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                   <>
                     {stale && <div className="invoice-card invoice-conflict">
                       <p>Reloading replaces unsaved changes with the latest saved revision.</p>
-                      <button type="button" className="invoice-button" disabled={busy} onClick={() => openRecord(invoice.documentId)}>Reload latest revision</button>
+                      <button type="button" className="invoice-button" disabled={busy} onClick={() => void openRecord(invoice.documentId)}>Reload latest revision</button>
                     </div>}
                     {amendmentRejected && <div className="invoice-card invoice-conflict">
                       <p>Amendment revision {invoice.revision} was rejected. The approved invoice, revision {invoice.approvedRevision}, is still in effect.</p>
