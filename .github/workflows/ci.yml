@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'review/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  app:
+    name: App checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      CHECKPOINT_DISABLE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install pnpm
+        run: npm install --global --ignore-scripts pnpm@12.21.0
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Type check
+        run: pnpm typecheck
+      - name: Unit and contract tests
+        run: pnpm test
+      - name: Build
+        run: pnpm build
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Browser tests
+        run: pnpm test:e2e
+      - name: PostgreSQL integration and live browser tests
+        run: node services/api/scripts/test-db.mjs --browser
+
+  python:
+    name: Python checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the test image
+        run: docker build --tag profitguard-python:ci services/intelligence
+      - name: Lint
+        run: docker run --rm --network none profitguard-python:ci uv run --locked ruff check .
+      - name: Check formatting
+        run: docker run --rm --network none profitguard-python:ci uv run --locked ruff format --check .
+      - name: Type check
+        run: docker run --rm --network none profitguard-python:ci uv run --locked pyright
+      - name: Tests
+        run: docker run --rm --network none profitguard-python:ci
