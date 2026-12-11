@@ -591,7 +591,7 @@ Use `limit` from 1 to 100 (default 100). When `X-Next-Cursor` is present, pass i
 
 ### Verify manual invoice review
 
-Open `/invoices` on the local tenant stack and connect with a synthetic session. Select a workspace, add a supplier and product, then enter an invoice and save its revision. A reviewer can approve or reject it with a reason. An amendment keeps the previous approval effective until its replacement is approved.
+Open `/invoices` on the local tenant stack and connect with a synthetic session. Select a workspace, add a supplier and product, then enter an invoice and save its revision. A reviewer can approve or reject it with a reason. An amendment keeps the previous approval effective until its replacement is approved. If the amendment is rejected, the screen keeps showing the approved invoice. Invoices are listed newest first. An expired session can be renewed on the page without losing unsaved changes.
 
 To verify manual review in Chromium, run `pnpm build`, then `node services/api/scripts/test-db.mjs --browser` from the repository root with the pinned Node version, local Docker, and the Playwright Chromium installation. The harness creates a temporary PostgreSQL database and a short-lived synthetic user. It serves the built web app and API on one loopback port and removes its database container on exit. For offline verification, set `PROFITGUARD_TEST_DB_IMAGE_ID` to the full SHA-256 ID of a previously built project database image. The packaged Compose ingress has a separate smoke check.
 

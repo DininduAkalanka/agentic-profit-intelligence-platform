@@ -1,0 +1,27 @@
+import { expect, it } from 'vitest';
+import { reviewReasonSchema } from '../../packages/contracts/src/schemas.ts';
+import { ApiFailure, message, statusLabel, validationMessages } from '../../apps/web/app/invoices/api';
+
+// Reasons produced only when two approved invoices are compared. The review screen never shows them.
+const comparisonOnly = ['baseline_not_earlier', 'different_basis', 'different_currency', 'different_party', 'invalid_threshold',
+  'missing_baseline', 'not_approved_purchase', 'unknown_basis', 'unknown_product', 'zero_baseline'];
+
+it('explains every reason that can block an invoice and lists no unknown reason', () => {
+  const server = ['incomplete_draft', 'supplier_unavailable', 'product_unavailable', 'mapping_unavailable', 'approved_supplier_locked', 'invalid_request'];
+  const blocking = reviewReasonSchema.options.filter(reason => !comparisonOnly.includes(reason));
+  expect(Object.keys(validationMessages).sort()).toEqual([...blocking, ...server].sort());
+});
+
+it('does not tell the user to retry a request that was wrong', () => {
+  for (const status of [400, 415, 422]) expect(message(new ApiFailure(status, 'malformed_request'))).not.toMatch(/retry/i);
+  expect(message(new ApiFailure(401, 'invalid_session'))).not.toMatch(/disconnect/i);
+  expect(message(new ApiFailure(503, 'database_unavailable'))).toMatch(/retry/i);
+});
+
+it('labels an invoice by what is in effect', () => {
+  const row = { documentId: 'x', revision: 4, invoiceNumber: 'A' };
+  expect(statusLabel({ ...row, state: 'rejected', approvedRevision: null })).toBe('Rejected');
+  expect(statusLabel({ ...row, state: 'rejected', approvedRevision: 2 })).toBe('Approved · Amendment rejected');
+  expect(statusLabel({ ...row, state: 'needs_review', approvedRevision: 2 })).toBe('Amendment needs review');
+  expect(statusLabel({ ...row, state: 'approved', approvedRevision: 4 })).toBe('Approved');
+});

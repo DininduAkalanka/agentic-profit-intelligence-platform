@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { InvoiceWorkspace } from './invoice-workspace';
 import './invoice.css';
 
@@ -8,7 +7,8 @@ export default function InvoicePageFrame({ documentId, tenantId }: { documentId?
       <a href="#invoice-workspace" className="skip">Skip to invoice workspace</a>
       <header className="masthead">
         <div className="rail mast-inner">
-          <Link href="/" className="brand"><span className="brand-mark" aria-hidden="true" />ProfitGuard AI</Link>
+          {/* A full page load lets the browser warn about unsaved changes. */}
+          <a href="/" className="brand"><span className="brand-mark" aria-hidden="true" />ProfitGuard AI</a>
           <span className="mode"><i aria-hidden="true" />Local synthetic workspace</span>
         </div>
       </header>

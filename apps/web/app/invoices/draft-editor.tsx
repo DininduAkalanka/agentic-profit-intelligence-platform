@@ -8,6 +8,10 @@ const blankLine: DraftLine = {
   lineDiscount: null, discountEligible: null, tax: null, taxTreatment: null,
 };
 
+function byName<T extends { name: string }>(items: T[]) {
+  return [...items].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 function field(value: string) {
   return value.trim() === '' ? null : value;
 }
@@ -21,7 +25,8 @@ function Amount({ label, value, onChange, quantity }: {
 }) {
   return (
     <Field label={label}>
-      <input inputMode="decimal" maxLength={28} pattern={quantity ? '[0-9]+(\\.[0-9]+)?' : '(0|[1-9][0-9]{0,13})(\\.[0-9]{1,2})?'} value={value ?? ''} onChange={event => onChange(field(event.target.value))} />
+      <input inputMode="decimal" maxLength={28} pattern={quantity ? '(0|[1-9][0-9]{0,13})(\\.[0-9]{1,6})?' : '(0|[1-9][0-9]{0,13})(\\.[0-9]{1,2})?'}
+        title={quantity ? 'A number such as 7 or 2.5, without extra zeros at the start' : 'An amount such as 1250.50, with at most two decimals'} value={value ?? ''} onChange={event => onChange(field(event.target.value))} />
     </Field>
   );
 }
@@ -34,7 +39,7 @@ function LineFields({ value, products, onChange }: { value: DraftLine; products:
           <option value="">Choose a product</option>
           {value.productId && !products.some(product => product.id === value.productId) &&
             <option value={value.productId}>Current product</option>}
-          {products.map(product => <option value={product.id} key={product.id}>{product.name} ({product.baseUnit})</option>)}
+          {byName(products).map(product => <option value={product.id} key={product.id}>{product.name} ({product.baseUnit})</option>)}
         </select>
       </Field>
       <Amount label="Quantity" quantity value={value.quantity} onChange={quantity => onChange({ ...value, quantity })} />
@@ -107,7 +112,7 @@ export function DraftEditor({ invoice, suppliers, products, editable, busy, dirt
               <option value="">Choose a supplier</option>
               {draft.supplierId && !suppliers.some(supplier => supplier.id === draft.supplierId) &&
                 <option value={draft.supplierId}>Current supplier</option>}
-              {suppliers.map(supplier => <option value={supplier.id} key={supplier.id}>{supplier.name}</option>)}
+              {byName(suppliers).map(supplier => <option value={supplier.id} key={supplier.id}>{supplier.name}</option>)}
             </select>
           </Field>
           <Field label="Invoice number">

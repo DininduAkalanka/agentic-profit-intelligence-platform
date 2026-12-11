@@ -184,6 +184,7 @@ model ManualDocument {
   invoiceNumber    String?    @map("invoice_number") @db.VarChar(80)
   approvedRevision Int?       @map("approved_revision")
   approvedKey      String?    @map("approved_key") @db.Char(64)
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   organization     Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   drafts           ManualDraft[]
   approval         InvoiceRevision? @relation(fields: [tenantId, id, approvedRevision], references: [tenantId, invoiceId, revision], onDelete: Restrict)
@@ -191,6 +192,7 @@ model ManualDocument {
   @@unique([tenantId, id])
   @@unique([tenantId, id, approvedRevision])
   @@unique([tenantId, approvedKey])
+  @@index([tenantId, createdAt, id])
   @@map("manual_documents")
 }
 
