@@ -43,14 +43,20 @@ export async function evaluateDraft(tx: Prisma.TransactionClient, tenantId: stri
   };
   const totals = reconcileInvoice(invoice);
   if (!totals.lines) return unavailable(totals.reason, totals.difference);
-  const approvedLines: { id: string; productId: string; mappingId: string | null; netCost: string; baseQuantity: string }[] = [];
+  const approvedLines = [];
   for (const [index, line] of invoice.lines.entries()) {
     if (!line.productId || !line.baseUnit) return unavailable('product_unavailable', totals.difference);
     if (draft.lines[index]?.mappingId && !line.pack) return unavailable('mapping_unavailable', totals.difference);
+    const { quantity, unit, subtotal, lineDiscount, discountEligible, tax, taxTreatment } = line;
     try {
       const baseQuantity = quantityInBaseUnits(line).toFixed();
-      approvedLines.push({ id: line.id, productId: line.productId, mappingId: line.pack?.mappingId ?? null,
-        netCost: totals.lines[index]!.comparableCost, baseQuantity });
+      if (quantity === null || !unit || subtotal === null || lineDiscount === null || tax === null || !taxTreatment) {
+        return unavailable('incomplete_draft', totals.difference);
+      }
+      const { comparableCost, allocatedDiscount } = totals.lines[index]!;
+      approvedLines.push({ id: line.id, position: index, productId: line.productId, mappingId: line.pack?.mappingId ?? null,
+        quantity, unit, baseUnit: line.baseUnit, baseQuantity,
+        subtotal, lineDiscount, allocatedDiscount, discountEligible, tax, taxTreatment, netCost: comparableCost });
     } catch (error) {
       if (!(error instanceof Error) || !('code' in error) || typeof error.code !== 'string') throw error;
       return unavailable(error.code, totals.difference);

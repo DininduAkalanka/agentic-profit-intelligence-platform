@@ -420,3 +420,65 @@ it('lists invoices newest first across pages, including equal times', async () =
     expect(status(await request('GET', route('/documents?after=' + cursor, scope), foreignOwner), 422).json().code).toBe('invalid_cursor');
   }
 });
+
+it('keeps the approver, amounts and tax basis with each approved invoice', async () => {
+  const draft = await purchase('DETAIL-1');
+  const product = draft.lines[0]!.productId;
+  const { rows: [mapping] } = await fixture.query(`
+    INSERT INTO unit_mappings(tenant_id,supplier_id,product_id,approved_by,base_units_per_pack,version)
+    SELECT $1,$2,$3,id,'500',1 FROM memberships WHERE tenant_id=$1 AND subject=$4 RETURNING id, approved_by`,
+  [tenant, draft.supplierId, product, reviewerSubject]);
+  const lines = [
+    { ...draft.lines[0]!, subtotal: '10.00', lineDiscount: '0.50', tax: '1.00', taxTreatment: 'nonrecoverable' },
+    { ...draft.lines[0]!, unit: 'pack', mappingId: mapping.id, quantity: '3', subtotal: '20', lineDiscount: '0', tax: '2.00' },
+  ];
+  const documentId = await startDraft();
+  const path = documentPath(documentId);
+  status(await request('PUT', path + '/draft', reviewer, { expectedRevision: 1, draft: { ...draft, lines, fees: '1.5', total: '33.00' } }), 200);
+  status(await request('POST', path + '/approve', reviewer, { expectedRevision: 2, reason: 'Matched the source' }, randomUUID()), 200);
+  const { rows: [saved] } = await fixture.query(`SELECT invoice_number, total::text, header_discount::text, fees::text, freight_basis, approved_by, reason,
+    approved_at = (SELECT created_at FROM audit_events e WHERE e.target_id=invoice_id AND action='manual_approved') AS timed
+    FROM invoice_revisions WHERE invoice_id=$1`, [documentId]);
+  expect(saved).toEqual({ invoice_number: 'DETAIL-1', total: '33.00', header_discount: '1.00', fees: '1.50', freight_basis: 'excluded',
+    approved_by: mapping.approved_by, reason: 'Matched the source', timed: true });
+  const { rows } = await fixture.query(`SELECT position, quantity::text, unit, base_unit, base_quantity::text, subtotal::text, line_discount::text,
+    allocated_discount::text, discount_eligible, tax::text, tax_treatment, net_cost::text, mapping_id
+    FROM invoice_lines l JOIN invoice_revisions r ON r.id=l.revision_id WHERE r.invoice_id=$1 ORDER BY position`, [documentId]);
+  expect(rows).toEqual([
+    { position: 0, quantity: '2.000000', unit: 'kg', base_unit: 'g', base_quantity: '2000.000000', subtotal: '10.00', line_discount: '0.50',
+      allocated_discount: '0.33', discount_eligible: true, tax: '1.00', tax_treatment: 'nonrecoverable', net_cost: '10.17', mapping_id: null },
+    { position: 1, quantity: '3.000000', unit: 'pack', base_unit: 'g', base_quantity: '1500.000000', subtotal: '20.00', line_discount: '0.00',
+      allocated_discount: '0.67', discount_eligible: true, tax: '2.00', tax_treatment: 'recoverable', net_cost: '19.33', mapping_id: mapping.id },
+  ]);
+});
+
+it('refuses an approval recorded under another member and a cost that its amounts do not explain', async () => {
+  const draft = await purchase('FORGED-1');
+  const client = new pg.Client({ connectionString: databaseUrl('T03_TEST_DATABASE_URL', 'profitguard_app') });
+  await client.connect();
+  const { rows: members } = await fixture.query<{ id: string; own: boolean }>('SELECT id, subject=$2 AS own FROM memberships WHERE tenant_id=$1', [tenant, reviewerSubject]);
+  const own = members.find(member => member.own)!.id, other = members.find(member => !member.own)!.id;
+  const insert = (approver: string) => client.query(`INSERT INTO invoice_revisions(tenant_id,supplier_id,invoice_id,revision,invoice_date,currency,
+    invoice_number,total,header_discount,fees,freight_basis,approved_by,reason)
+    SELECT tenant_id,supplier_id,id,1,'2026-11-01','USD','X',1,0,0,'excluded',$1,'x' FROM invoices WHERE supplier_id=$2 RETURNING id`, [approver, draft.supplierId]);
+  const line = (revision: string, cost: string) => client.query(`INSERT INTO invoice_lines(tenant_id,supplier_id,revision_id,product_id,net_cost,base_quantity,
+    position,quantity,unit,base_unit,subtotal,line_discount,allocated_discount,tax,tax_treatment)
+    VALUES($1,$2,$3,$4,$5,1,0,1,'g','g',10,1,2,3,'recoverable')`, [tenant, draft.supplierId, revision, draft.lines[0]!.productId, cost]);
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('profitguard.tenant',$1,true), set_config('profitguard.issuer',$2,true), set_config('profitguard.subject',$3,true)",
+      [tenant, issuer, reviewerSubject]);
+    await client.query('INSERT INTO invoices(tenant_id,supplier_id) VALUES($1,$2)', [tenant, draft.supplierId]);
+    await client.query('SAVEPOINT start');
+    await expect(insert(other)).rejects.toMatchObject({ code: '42501' });
+    await client.query('ROLLBACK TO start');
+    const { rows: [revision] } = await insert(own);
+    await client.query('SAVEPOINT added');
+    await expect(line(revision.id, '10.00')).rejects.toMatchObject({ code: '23514' });
+    await client.query('ROLLBACK TO added');
+    await line(revision.id, '7.00');
+  } finally {
+    await client.query('ROLLBACK');
+    await client.end();
+  }
+});

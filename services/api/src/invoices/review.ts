@@ -25,7 +25,7 @@ async function operationLock(tx: Tx, scope: string) {
 }
 
 async function once<T extends object>(tx: Tx, tenantId: string, receipt: Receipt,
-  parseResult: (result: unknown) => T, run: () => Promise<T>) {
+  parseResult: (result: unknown) => T, run: (membershipId: string) => Promise<T>) {
   const membershipId = (await requireReviewer(tx, true))!;
   const { operation, key } = receipt;
   const requestDigest = digest([receipt.documentId ?? null, receipt.input]);
@@ -37,7 +37,7 @@ async function once<T extends object>(tx: Tx, tenantId: string, receipt: Receipt
     }
     return { value: parseResult(existing.response), replay: true };
   }
-  const value = await run();
+  const value = await run(membershipId);
   await tx.manualReceipt.create({ data: { tenantId, operation, key, membershipId, requestDigest,
     response: value as Prisma.InputJsonObject } });
   return { value, replay: false };
@@ -131,12 +131,13 @@ export async function saveDocument(tx: Tx, tenantId: string, id: string, input: 
   return appendDraft(tx, doc, input.draft, 'manual_edited');
 }
 
-async function approve(tx: Tx, doc: ManualDocument, reason: string) {
+async function approve(tx: Tx, doc: ManualDocument, approvedBy: string, reason: string) {
   const { tenantId } = doc;
   const { snapshot, draft } = await readDraft(tx, doc);
   const result = await evaluateDraft(tx, tenantId, snapshot.id, draft);
   const supplierId = draft?.supplierId;
-  if (!result.approvedLines || !supplierId || !draft?.date || !draft.currency || !draft.invoiceNumber || !draft.total) {
+  if (!result.approvedLines || !supplierId || !draft?.date || !draft.currency || !draft.invoiceNumber || !draft.total
+    || !draft.headerDiscount || !draft.fees || !draft.freightBasis) {
     throw failure(422, result.reason ?? 'incomplete_draft');
   }
   const [whole, cents = ''] = draft.total.split('.');
@@ -147,7 +148,8 @@ async function approve(tx: Tx, doc: ManualDocument, reason: string) {
   if (duplicate && duplicate.id !== doc.id) throw failure(409, 'duplicate_invoice');
   if (doc.approvedRevision === null) await tx.invoice.create({ data: { id: doc.id, tenantId, supplierId } });
   await tx.invoiceRevision.create({ data: { id: snapshot.id, tenantId, supplierId, invoiceId: doc.id, revision: doc.revision,
-    invoiceDate: new Date(draft.date + 'T00:00:00.000Z'), currency: draft.currency } });
+    invoiceDate: new Date(draft.date + 'T00:00:00.000Z'), currency: draft.currency, invoiceNumber: draft.invoiceNumber, total: draft.total,
+    headerDiscount: draft.headerDiscount, fees: draft.fees, freightBasis: draft.freightBasis, approvedBy, reason } });
   await tx.invoiceLine.createMany({ data: result.approvedLines.map(line => ({ tenantId, supplierId, revisionId: snapshot.id, ...line })) });
   const approved = await tx.manualDocument.update({ where: { id: doc.id },
     data: { state: 'approved', approvedRevision: doc.revision, approvedKey: key } });
@@ -157,10 +159,10 @@ async function approve(tx: Tx, doc: ManualDocument, reason: string) {
 
 export async function decideDocument(tx: Tx, tenantId: string, id: string, key: string, operation: 'approve' | 'reject',
   input: { expectedRevision: number; reason: string }) {
-  return (await once(tx, tenantId, { operation, key, documentId: id, input }, manualRecord.parse, async () => {
+  return (await once(tx, tenantId, { operation, key, documentId: id, input }, manualRecord.parse, async membershipId => {
     const doc = await getDocument(tx, tenantId, id, true);
     expectOpen(doc, input.expectedRevision);
-    if (operation === 'approve') return approve(tx, doc, input.reason);
+    if (operation === 'approve') return approve(tx, doc, membershipId, input.reason);
     const rejected = await tx.manualDocument.update({ where: { id }, data: { state: 'rejected' } });
     await audit(tx, id, 'manual_rejected', doc.revision, input.reason);
     return record(tx, rejected);
