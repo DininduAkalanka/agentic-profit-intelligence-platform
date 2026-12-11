@@ -3,16 +3,17 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CsvImport, type ImportOutcome } from './csv-import';
 import { DraftEditor } from './draft-editor';
+import { DuplicateNotice } from './duplicate-notice';
 import { PriceHistory, type Price } from './price-history';
 import {
   ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
-  type BaseUnit, type Currency, type Draft, type Invoice, type Pack, type PackInput, type Page, type Product, type Summary, type Supplier, type Workspace,
+  type BaseUnit, type Currency, type Draft, type Duplicate, type Invoice, type Pack, type PackInput, type Page, type Product, type Summary, type Supplier, type Workspace,
 } from './api';
 
 type Catalog = { suppliers: Page<Supplier>; products: Page<Product> };
-type ReviewAction = 'approve' | 'reject' | 'amend';
+type ReviewAction = 'approve' | 'reject' | 'amend' | 'distinct';
 const actionLabels: Record<ReviewAction, string> = {
-  approve: 'Approve invoice', reject: 'Reject draft', amend: 'Start amendment',
+  approve: 'Approve invoice', reject: 'Reject draft', amend: 'Start amendment', distinct: 'Mark as different',
 };
 const emptyPage = { items: [], nextCursor: null };
 
@@ -150,6 +151,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
   const [approvals, setApprovals] = useState(0);
   const priceCard = useRef<HTMLDetailsElement>(null);
   const [action, setAction] = useState<ReviewAction | null>(null);
+  const [distinctFrom, setDistinctFrom] = useState<Duplicate | null>(null);
   const [reason, setReason] = useState('');
   const [reviewError, setReviewError] = useState('');
   const canReview = workspace !== null && workspace.role !== 'viewer';
@@ -417,7 +419,9 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       : documentPath(workspace.id, invoice.documentId) + '/' + action;
     const body = isAmend
       ? { expectedApprovedRevision: invoice.approvedRevision, reason: reason.trim() }
-      : { expectedRevision: invoice.revision, reason: reason.trim() };
+      : { expectedRevision: invoice.revision, reason: reason.trim(),
+        ...(action === 'distinct' && distinctFrom ? { duplicateId: distinctFrom.documentId, duplicateRevision: distinctFrom.revision } : {}) };
+    let duplicate = '';
     const request = path + JSON.stringify(body);
     setReviewError('');
     const success = await run(async () => {
@@ -426,12 +430,14 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       reviewKey.current = null;
       saveRecord(saved);
       if (action === 'approve') setApprovals(value => value + 1);
-      setNotice(action === 'approve' ? 'Invoice approved.' : action === 'reject' ? 'Draft rejected.' : 'Amendment draft created.');
+      setNotice(action === 'approve' ? 'Invoice approved.' : action === 'reject' ? 'Draft rejected.' : action === 'distinct' ? 'Marked as different.' : 'Amendment draft created.');
     }, caught => {
       if (caught instanceof ApiFailure && caught.code === 'revision_conflict') {
         setStale(true);
         closeReview();
         setError(message(caught));
+      } else if (caught instanceof ApiFailure && caught.code === 'duplicate_invoice') {
+        duplicate = message(caught);
       } else if (caught instanceof ApiFailure && caught.status === 401) {
         closeReview();
         setError(message(caught));
@@ -439,11 +445,16 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
         setReviewError(message(caught));
       }
     });
-    if (success) closeReview();
+    if (success || duplicate) closeReview();
+    // Another invoice was approved meanwhile. Show it next to this draft.
+    if (duplicate && await run(async () => saveRecord(await api<Invoice>(token.current, documentPath(workspace.id, invoice.documentId) + '/draft')))) {
+      setError(duplicate);
+    }
   }
 
   const editable = canReview && invoice?.state === 'needs_review';
-  const prepareApproval = editable && invoice.draft?.total != null && invoice.validation.reason === null && !dirty && !stale;
+  const duplicates = editable ? invoice.duplicates ?? [] : [];
+  const prepareApproval = editable && duplicates.every(duplicate => duplicate.distinctReason !== null) && invoice.draft?.total != null && invoice.validation.reason === null && !dirty && !stale;
   const inhibited = busy || dirty;
   const amendmentRejected = invoice?.state === 'rejected' && invoice.approvedRevision !== null && invoice.approvedDraft !== null;
   const shown: Invoice | null = invoice && amendmentRejected && !showRejected
@@ -577,6 +588,8 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                       <button type="button" className="invoice-button" disabled={busy} onClick={() => setShowRejected(value => !value)}>
                         {showRejected ? 'Show approved invoice' : 'Show rejected amendment'}</button>
                     </div>}
+                    {duplicates.length > 0 && <DuplicateNotice invoice={invoice} duplicates={duplicates} disabled={inhibited || stale}
+                      onOpen={openRecord} onDistinct={duplicate => { setDistinctFrom(duplicate); beginReview('distinct'); }} />}
                     <DraftEditor invoice={shown!} key={`${invoice.documentId}:${editEpoch}:${showRejected}`} suppliers={catalog.suppliers.items}
                       products={catalog.products.items} packs={packs} onSupplier={loadPacks} editable={editable} busy={busy || stale} dirty={dirty}
                       onDirty={() => setDirty(true)} onSave={updateDraft}
@@ -616,7 +629,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
               onChange={event => setReason(event.target.value)} />
           </label>
           <div className="invoice-actions">
-            <button type="submit" className="invoice-button invoice-primary" disabled={busy || !reason.trim()}>Confirm {action === 'amend' ? 'amendment' : action === 'reject' ? 'rejection' : 'approval'}</button>
+            <button type="submit" className="invoice-button invoice-primary" disabled={busy || !reason.trim()}>Confirm {action === 'amend' ? 'amendment' : action === 'reject' ? 'rejection' : action === 'distinct' ? 'difference' : 'approval'}</button>
             <button type="button" className="invoice-button" disabled={busy} onClick={closeReview}>Cancel</button>
           </div>
         </form>

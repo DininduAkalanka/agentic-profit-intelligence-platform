@@ -703,4 +703,127 @@ it('compares approved prices with the last earlier purchase and follows backdate
   expect(rest.nextCursor).toBeNull();
   expect(new Set([...page.items, ...rest.items].map(item => item.lineId)).size).toBe(112);
   expect(await find('P-1')).toMatchObject({ comparison: { baseline: { invoiceNumber: 'P-WIDE', unitCost: '1.000000' }, changePct: '100.00' } });
+}, 30_000);
+
+it('blocks a possible duplicate until a reviewer marks that exact pair as different', async () => {
+  const draft = await purchase('00Dup-é');
+  type Stored = { revision: number; state: string; duplicates: { documentId: string; revision: number; distinctReason: string | null }[] };
+  const read = async (id: string) => status(await request('GET', documentPath(id) + '/draft', reviewer), 200).json<Stored>();
+  const put = async (id: string, revision: number, change: object = {}) =>
+    status(await request('PUT', documentPath(id) + '/draft', reviewer, { expectedRevision: revision, draft: { ...draft, ...change } }), 200).json<Stored>();
+  async function save(change: object = {}) {
+    const id = await startDraft();
+    await put(id, 1, change);
+    return id;
+  }
+  const approve = (id: string, revision = 2) =>
+    request('POST', documentPath(id) + '/approve', reviewer, { expectedRevision: revision, reason: 'Checked' }, randomUUID());
+  const distinct = (id: string, revision: number, duplicateId: string, duplicateRevision: number, auth = reviewer, key = randomUUID(), reason = 'Second delivery') =>
+    request('POST', documentPath(id) + '/distinct', auth, { expectedRevision: revision, duplicateId, duplicateRevision, reason }, key);
+  const amend = async (id: string, approved: number) =>
+    status(await request('POST', route('/invoices/' + id + '/amend'), reviewer, { expectedApprovedRevision: approved, reason: 'Correct' }, randomUUID()), 200);
+
+  // A draft or a rejected draft is not a duplicate of anything, and nothing else may match loosely.
+  const rejected = await save();
+  status(await request('POST', documentPath(rejected) + '/reject', reviewer, { expectedRevision: 2, reason: 'Wrong' }, randomUUID()), 200);
+  const first = await save(), other = await save({ invoiceNumber: '00DUP-E\u0301', total: '24' });
+  expect((await read(other)).duplicates).toEqual([]);
+  status(await approve(first), 200);
+  for (const change of [{ invoiceNumber: '0Dup-é' }, { invoiceNumber: '00Dupé' }, { currency: 'LKR' }, { total: '24.01' }]) {
+    expect((await put(await startDraft(), 1, change)).duplicates).toEqual([]);
+  }
+  expect((await read(other)).duplicates).toEqual([{ documentId: first, revision: 2, invoiceNumber: '00Dup-é', date: '2026-11-01',
+    currency: 'USD', total: '24.00', lines: 1, distinctReason: null }]);
+  expect(status(await approve(other), 409).json()).toMatchObject({ code: 'duplicate_invoice' });
+  expect(await read(other)).toMatchObject({ revision: 2, state: 'needs_review' });
+
+  // Only a reviewer of the workspace decides, and only about the pair they saw.
+  status(await distinct(other, 2, first, 2, ''), 401);
+  status(await distinct(other, 2, first, 2, viewer), 403);
+  status(await distinct(other, 2, first, 2, foreignOwner), 404);
+  status(await distinct(other, 1, first, 2), 409);
+  status(await distinct(other, 2, first, 1), 409);
+  status(await distinct(other, 2, rejected, 2), 409);
+  status(await distinct(other, 2, first, 2, reviewer, randomUUID(), ' '), 422);
+  const key = randomUUID();
+  const both = await Promise.all([distinct(other, 2, first, 2, reviewer, key), distinct(other, 2, first, 2, reviewer, key)]);
+  for (const response of both) {
+    expect(status(response, 200).json()).toMatchObject({ state: 'needs_review', duplicates: [{ documentId: first, distinctReason: 'Second delivery' }] });
+  }
+  status(await distinct(other, 2, first, 2, reviewer, key, 'Another reason'), 409);
+  status(await distinct(other, 2, first, 2, reviewer, randomUUID(), 'A late repeat'), 200);
+  const { rows } = await fixture.query('SELECT revision, other_id, other_revision, rule_version, reason FROM duplicate_decisions WHERE document_id=$1', [other]);
+  expect(rows).toEqual([{ revision: 2, other_id: first, other_revision: 2, rule_version: 1, reason: 'Second delivery' }]);
+  expect((await fixture.query("SELECT details FROM audit_events WHERE target_id=$1 AND action='manual_marked_distinct'", [other])).rows)
+    .toEqual([{ details: { revision: 2, reason: 'Second delivery' } }]);
+
+  // A new draft revision is a new question.
+  await put(other, 2, { date: '2026-11-02' });
+  expect((await read(other)).duplicates).toMatchObject([{ distinctReason: null }]);
+  status(await approve(other, 3), 409);
+  status(await distinct(other, 3, first, 2), 200);
+  expect(status(await approve(other, 3), 200).json()).toMatchObject({ state: 'approved', duplicates: [] });
+
+  // A third copy needs a decision about each invoice in effect.
+  const third = await save();
+  expect((await read(third)).duplicates.map(duplicate => [duplicate.documentId, duplicate.revision])).toEqual([[first, 2], [other, 3]]);
+  status(await distinct(third, 2, first, 2), 200);
+  status(await approve(third), 409);
+  status(await distinct(third, 2, other, 3), 200);
+
+  // A changed approval is also a new question. Once its total differs, it no longer matches.
+  await amend(first, 2);
+  expect((await read(first)).duplicates).toMatchObject([{ documentId: other }]);
+  const line = { ...draft.lines[0]!, subtotal: '25.00' };
+  await put(first, 3, { total: '25.00', lines: [line] });
+  status(await approve(first, 4), 200);
+  expect((await read(third)).duplicates.map(duplicate => duplicate.documentId)).toEqual([other]);
+  await amend(other, 3);
+  await put(other, 4, { date: '2026-11-03' });
+  status(await distinct(third, 2, first, 4), 409);
+  // The first invoice freed the plain key, and the other is still protected.
+  status(await approve(other, 5), 200);
+  expect((await read(third)).duplicates).toMatchObject([{ documentId: other, revision: 5, distinctReason: null }]);
+  status(await approve(third), 409);
+  status(await distinct(third, 2, other, 5), 200);
+  status(await approve(third), 200);
+}, 30_000);
+
+it('lets one of two identical drafts through when both are approved at once', async () => {
+  const draft = await purchase('DUP-RACE');
+  const ids = await Promise.all([startDraft(), startDraft()]);
+  for (const id of ids) status(await request('PUT', documentPath(id) + '/draft', reviewer, { expectedRevision: 1, draft }), 200);
+  const results = await Promise.all(ids.map(id =>
+    request('POST', documentPath(id) + '/approve', reviewer, { expectedRevision: 2, reason: 'Checked' }, randomUUID())));
+  expect(results.map(result => result.statusCode).sort()).toEqual([200, 409]);
+});
+
+it('keeps duplicate decisions permanent, personal and inside their workspace', async () => {
+  const draft = await purchase('DUP-FORGED');
+  const ids = [await startDraft(), await startDraft()];
+  for (const id of ids) status(await request('PUT', documentPath(id) + '/draft', reviewer, { expectedRevision: 1, draft }), 200);
+  status(await request('POST', documentPath(ids[0]!) + '/approve', reviewer, { expectedRevision: 2, reason: 'Checked' }, randomUUID()), 200);
+  const { rows: members } = await fixture.query<{ id: string; own: boolean }>('SELECT id, subject=$2 AS own FROM memberships WHERE tenant_id=$1', [tenant, reviewerSubject]);
+  const client = new pg.Client({ connectionString: databaseUrl('T03_TEST_DATABASE_URL', 'profitguard_app') });
+  await client.connect();
+  const insert = (decider: string) => client.query(`INSERT INTO duplicate_decisions(tenant_id,document_id,revision,other_id,other_revision,rule_version,reason,decided_by)
+    VALUES($1,$2,2,$3,2,1,'x',$4)`, [tenant, ids[1], ids[0], decider]);
+  try {
+    await client.query('BEGIN');
+    expect((await client.query('SELECT reason FROM duplicate_decisions')).rowCount).toBe(0);
+    await client.query("SELECT set_config('profitguard.tenant',$1,true), set_config('profitguard.issuer',$2,true), set_config('profitguard.subject',$3,true)",
+      [tenant, issuer, reviewerSubject]);
+    await client.query('SAVEPOINT start');
+    await expect(insert(members.find(member => !member.own)!.id)).rejects.toMatchObject({ code: '42501' });
+    await client.query('ROLLBACK TO start');
+    await insert(members.find(member => member.own)!.id);
+    for (const change of ["UPDATE duplicate_decisions SET reason='y'", 'DELETE FROM duplicate_decisions']) {
+      await client.query('SAVEPOINT kept');
+      await expect(client.query(change)).rejects.toMatchObject({ code: '42501' });
+      await client.query('ROLLBACK TO kept');
+    }
+  } finally {
+    await client.query('ROLLBACK');
+    await client.end();
+  }
 });

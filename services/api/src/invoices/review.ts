@@ -3,10 +3,11 @@ import { draftInput, manualRecord, type Draft, type ManualRecord } from '@profit
 import { manualDraftSchema } from '@profitguard/contracts';
 import type { ManualDocument, Prisma } from '../generated/prisma/client.js';
 import { failure } from '../tenancy/access.js';
+import { duplicateRule, findDuplicates, normalizedNumber } from './duplicates.js';
 import { evaluateDraft } from './finance.js';
 
 type Tx = Prisma.TransactionClient;
-type Operation = 'create' | 'approve' | 'reject' | 'amend' | 'import';
+type Operation = 'create' | 'approve' | 'reject' | 'amend' | 'import' | 'distinct';
 type Receipt = { operation: Operation; key: string; documentId?: string; input: object };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -72,7 +73,8 @@ async function record(tx: Tx, doc: ManualDocument): Promise<ManualRecord> {
   const approvedDraft = doc.approvedRevision !== null && doc.approvedRevision !== doc.revision
     ? (await readDraft(tx, doc, doc.approvedRevision)).draft : null;
   const shown = doc.state === 'rejected' && approvedDraft ? { invoiceNumber: approvedDraft.invoiceNumber } : {};
-  return { ...publicState(doc), ...shown, draft, approvedDraft, validation: { reason, difference } };
+  const duplicates = doc.state === 'needs_review' ? await findDuplicates(tx, doc.tenantId, doc.id, doc.revision, draft) : [];
+  return { ...publicState(doc), ...shown, draft, approvedDraft, validation: { reason, difference }, duplicates };
 }
 
 function expectOpen(doc: ManualDocument, revision: number) {
@@ -141,11 +143,12 @@ async function approve(tx: Tx, doc: ManualDocument, approvedBy: string, reason: 
     throw failure(422, result.reason ?? 'incomplete_draft');
   }
   const [whole, cents = ''] = draft.total.split('.');
-  const key = digest([supplierId, draft.invoiceNumber.normalize('NFC').toUpperCase(),
-    draft.currency, whole + '.' + cents.padEnd(2, '0')]);
-  await operationLock(tx, 'manual-business-key/' + tenantId + '/' + key);
-  const duplicate = await tx.manualDocument.findUnique({ where: { tenantId_approvedKey: { tenantId, approvedKey: key } }, select: { id: true } });
-  if (duplicate && duplicate.id !== doc.id) throw failure(409, 'duplicate_invoice');
+  const business = [supplierId, normalizedNumber(draft.invoiceNumber), draft.currency, whole + '.' + cents.padEnd(2, '0')];
+  await operationLock(tx, 'manual-business-key/' + tenantId + '/' + digest(business));
+  const duplicates = await findDuplicates(tx, tenantId, doc.id, doc.revision, draft);
+  if (duplicates.some(duplicate => duplicate.distinctReason === null)) throw failure(409, 'duplicate_invoice');
+  // The key is unique in the database. Only an invoice that a reviewer marked as different gets a key of its own.
+  const key = digest(duplicates.length ? [...business, doc.id] : business);
   if (doc.approvedRevision === null) await tx.invoice.create({ data: { id: doc.id, tenantId, supplierId } });
   await tx.invoiceRevision.create({ data: { id: snapshot.id, tenantId, supplierId, invoiceId: doc.id, revision: doc.revision,
     invoiceDate: new Date(draft.date + 'T00:00:00.000Z'), currency: draft.currency, invoiceNumber: draft.invoiceNumber, total: draft.total,
@@ -154,7 +157,25 @@ async function approve(tx: Tx, doc: ManualDocument, approvedBy: string, reason: 
   const approved = await tx.manualDocument.update({ where: { id: doc.id },
     data: { state: 'approved', approvedRevision: doc.revision, approvedKey: key } });
   await audit(tx, doc.id, 'manual_approved', doc.revision, reason);
-  return { ...publicState(approved), draft, approvedDraft: null, validation: { reason: null, difference: result.difference } };
+  return { ...publicState(approved), draft, approvedDraft: null, validation: { reason: null, difference: result.difference }, duplicates: [] };
+}
+
+export async function markDistinct(tx: Tx, tenantId: string, id: string, key: string,
+  input: { expectedRevision: number; duplicateId: string; duplicateRevision: number; reason: string }) {
+  return (await once(tx, tenantId, { operation: 'distinct', key, documentId: id, input }, manualRecord.parse, async decidedBy => {
+    const doc = await getDocument(tx, tenantId, id, true);
+    expectOpen(doc, input.expectedRevision);
+    const { draft } = await readDraft(tx, doc);
+    const match = (await findDuplicates(tx, tenantId, id, doc.revision, draft))
+      .find(duplicate => duplicate.documentId === input.duplicateId && duplicate.revision === input.duplicateRevision);
+    if (!match) throw failure(409, 'revision_conflict');
+    if (match.distinctReason === null) {
+      await tx.duplicateDecision.create({ data: { tenantId, documentId: id, revision: doc.revision, otherId: match.documentId,
+        otherRevision: match.revision, ruleVersion: duplicateRule, reason: input.reason, decidedBy } });
+      await audit(tx, id, 'manual_marked_distinct', doc.revision, input.reason);
+    }
+    return record(tx, doc);
+  })).value;
 }
 
 export async function decideDocument(tx: Tx, tenantId: string, id: string, key: string, operation: 'approve' | 'reject',

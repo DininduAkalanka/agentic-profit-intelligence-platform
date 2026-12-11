@@ -382,6 +382,7 @@ The authoritative machine-readable contract is [`packages/contracts/v1/openapi.j
 | GET | `/tenants/{tenantId}/suppliers` | List suppliers | Implemented |
 | GET | `/tenants/{tenantId}/price-observations` | List approved prices with the last earlier price | Implemented |
 | GET | `/tenants/{tenantId}/unit-mappings` | List current pack sizes | Implemented |
+| POST | `/tenants/{tenantId}/documents/{id}/distinct` | Mark a possible duplicate as a different invoice | Implemented |
 | POST | `/tenants/{tenantId}/unit-mappings` | Add or correct a pack size | Implemented |
 | POST | `/tenants/{tenantId}/documents` | Create manual review draft | Implemented for synthetic local review |
 | GET | `/tenants/{tenantId}/exports/invoices` | Download a page of approved invoices | Implemented for local owners and admins |
@@ -595,6 +596,12 @@ A file can hold up to 2 MiB and 2,000 rows. One error rejects the whole file, an
 ### Pack sizes
 
 A reviewer can record how much one pack of a supplier's product holds, such as a 10 kg bag, and where that size is stated. Open "Suppliers and products", add the pack size, then choose it as the unit on an invoice line. Sizes are never edited: saving the same pack name with another amount adds a version. Approved invoices keep the version they used.
+
+### Possible duplicates
+
+A draft that has the same supplier, invoice number, currency and total as an approved invoice is a possible duplicate. Letter case is ignored in the number; leading zeros and punctuation are not. The screen shows both invoices, and the draft cannot be approved until a reviewer rejects it or marks it as different with a reason. Nothing is deleted.
+
+A decision covers the exact draft revision and the exact approval it was compared with. If either changes, the reviewer is asked again.
 
 ### Price history
 
