@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 const tenant = '00000000-0000-4000-8000-000000000001';
 const documentId = '00000000-0000-4000-8000-000000000002';
 const root = '/api/v1/tenants/' + tenant;
+const emptyOverview = { asOf: '2026-11-30T00:00:00.000Z', spend: [], pendingReview: 0, openAlerts: { count: 0, more: false }, recent: [] };
 const documentPath = root + '/documents/' + documentId + '/draft';
 
 test('stale edits reload the saved revision before another approval attempt', async ({ page }) => {
@@ -35,6 +36,10 @@ test('stale edits reload the saved revision before another approval attempt', as
     }
     if (path === '/api/v1/tenants') {
       await route.fulfill({ json: { items: [{ id: tenant, name: 'Synthetic workspace', role: 'reviewer' }], nextCursor: null } });
+      return;
+    }
+    if (path === root + '/dashboard') {
+      await route.fulfill({ json: emptyOverview });
       return;
     }
     if ([root + '/suppliers', root + '/products', root + '/documents', root + '/alerts'].includes(path)) {
@@ -76,7 +81,7 @@ test('a repeated supplier or product name explains the conflict and keeps the en
     } else {
       await route.fulfill({ json: path === '/api/v1/tenants'
         ? { items: [{ id: tenant, name: 'Synthetic workspace', role: 'owner' }], nextCursor: null }
-        : { items: [], nextCursor: null } });
+        : path === root + '/dashboard' ? emptyOverview : { items: [], nextCursor: null } });
     }
   });
   await page.goto('/invoices');
@@ -109,7 +114,7 @@ async function openInvoice(page: import('@playwright/test').Page, record: object
     else if (path === '/api/v1/tenants') await route.fulfill({ json: { items: [{ id: tenant, name: 'Synthetic workspace', role: 'reviewer' }], nextCursor: null } });
     else if (path === root + '/suppliers') await route.fulfill({ json: { items: [
       { id: '00000000-0000-4000-8000-00000000000a', name: 'Zebra foods' }, { id: '00000000-0000-4000-8000-00000000000b', name: 'apple farm' }], nextCursor: null } });
-    else await route.fulfill({ json: { items: [], nextCursor: null } });
+    else await route.fulfill({ json: path === root + '/dashboard' ? emptyOverview : { items: [], nextCursor: null } });
   });
   await page.goto('/invoices/' + documentId + '/review?workspace=' + tenant);
   await page.getByLabel('Synthetic session token').fill('first-session');
@@ -296,6 +301,7 @@ for (const role of ['reviewer', 'viewer']) test('price history explains each cha
     let json: unknown = { items: [], nextCursor: null };
     if (url.pathname === '/api/v1/tenants') json = { items: [{ id: tenant, name: 'Synthetic workspace', role }], nextCursor: null };
     if (url.pathname === root + '/products') json = { items: [product], nextCursor: null };
+    if (url.pathname === root + '/dashboard') json = { ...emptyOverview, pendingReview: null };
     if (url.pathname === root + '/documents') listed += 1;
     if (url.pathname === documentPath) {
       json = { documentId, invoiceNumber: 'INV-1', revision: 1, state: 'needs_review', approvedRevision: null,
@@ -426,4 +432,49 @@ test('a reviewer works through price alerts', async ({ page }, testInfo) => {
     ['1', { baselineLineId: 'base', expectedVersion: 0, status: 'acknowledged', reason: 'Supplier raised it' }],
     ['2', { baselineLineId: 'base', expectedVersion: 0, status: 'dismissed', reason: 'One-off' }]]);
   expect(queries).toEqual(['?status=open', '?status=open', '?status=open', '?status=dismissed']);
+});
+
+test('the overview shows the figures, filters them and says when they are out of date', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const supplier = { id: '00000000-0000-4000-8000-00000000000a', name: 'Zebra foods' };
+  const figures = { asOf: '2026-11-30T09:30:00.000Z', pendingReview: 4, openAlerts: { count: 100, more: true },
+    spend: [{ currency: 'LKR', invoices: 1, total: '1234567.50' }, { currency: 'USD', invoices: 12, total: '305.35' }],
+    recent: [{ invoiceId: documentId, revision: 2, invoiceNumber: 'INV-9', date: '2026-11-20', supplier: 'Zebra foods', currency: 'USD', total: '1200.00', approvedAt: '2026-11-21T00:00:00.000Z' }] };
+  const queries: string[] = [];
+  let failing = false;
+  await page.route('**/api/v1/**', async route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === root + '/dashboard') {
+      queries.push(url.search);
+      await route.fulfill(failing ? { status: 503, json: { code: 'database_unavailable' } } : { json: figures });
+    } else if (url.pathname === '/api/v1/tenants') await route.fulfill({ json: { items: [{ id: tenant, name: 'Synthetic workspace', role: 'reviewer' }], nextCursor: null } });
+    else if (url.pathname === documentPath) await route.fulfill({ json: openRecord });
+    else await route.fulfill({ json: { items: url.pathname === root + '/suppliers' ? [supplier] : [], nextCursor: null } });
+  });
+  await page.goto('/invoices');
+  await page.getByLabel('Synthetic session token').fill('first-session');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByText('1,234,567.50')).toBeVisible();
+  await expect(page.getByText('305.35')).toBeVisible();
+  await expect(page.getByText('12 approved invoices')).toBeVisible();
+  await expect(page.getByText('It is not profit.', { exact: false })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('overview.png'), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await expect(page.getByLabel('Alert status')).toBeHidden();
+  await page.getByRole('button', { name: 'See alerts' }).click();
+  await expect(page.getByLabel('Alert status')).toBeInViewport();
+  await page.getByLabel('Overview supplier').selectOption({ label: 'Zebra foods' });
+  await page.getByLabel('From', { exact: true }).fill('2026-11-01');
+  failing = true;
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(page.getByText('may be out of date', { exact: false })).toBeVisible();
+  await expect(page.getByText('305.35')).toBeVisible();
+  failing = false;
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(page.getByText('may be out of date', { exact: false })).toBeHidden();
+  const filter = '?supplierId=' + supplier.id + '&from=2026-11-01';
+  expect(queries).toEqual(['', filter, filter]);
+  await page.getByRole('button', { name: 'INV-9' }).click();
+  await expect(page.getByRole('heading', { name: 'SYN-001' })).toBeInViewport();
+  await expect(page.getByLabel('Invoice number')).toBeVisible();
 });

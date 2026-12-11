@@ -925,3 +925,63 @@ it('lets the application record alert decisions only through the audited check',
     await client.end();
   }
 });
+
+it('summarises approved invoices by currency for every member and shows drafts to reviewers only', async () => {
+  const auth = await bearer('dashboard-owner@example.test');
+  const space = await workspace(auth, 'Dashboard workspace');
+  const read = async (query = '') => status(await request('GET', route('/dashboard' + query, space), auth), 200).json();
+  expect(await read()).toEqual({ asOf: expect.any(String), spend: [], pendingReview: 0, openAlerts: { count: 0, more: false }, recent: [] });
+
+  const base = await purchase('DASH', auth, space), other = await purchase('DASH-2', auth, space);
+  const at = (id: string, action = '') => route('/documents/' + id + action, space);
+  async function save(number: string, date: string, total: string, change: object = {}) {
+    const id = status(await request('POST', route('/documents', space), auth, { mode: 'manual' }, randomUUID()), 201).json<{ documentId: string }>().documentId;
+    await put(id, 1, number, date, total, change);
+    return id;
+  }
+  const put = async (id: string, revision: number, number: string, date: string, total: string, change: object = {}) => {
+    const draft = { ...base, invoiceNumber: number, date, total, headerDiscount: '0.00', ...change };
+    const lines = draft.lines.map(line => ({ ...line, quantity: '1', subtotal: total, lineDiscount: '0.00', tax: '0.00' }));
+    status(await request('PUT', at(id, '/draft'), auth, { expectedRevision: revision, draft: { ...draft, lines } }), 200);
+  };
+  const decide = async (id: string, revision: number, action = 'approve') =>
+    status(await request('POST', at(id, '/' + action), auth, { expectedRevision: revision, reason: 'Checked' }, randomUUID()), 200);
+  async function buy(...values: Parameters<typeof save>) {
+    const id = await save(...values);
+    await decide(id, 2);
+    return id;
+  }
+  const first = await buy('D-1', '2026-11-01', '100.10');
+  await buy('D-2', '2026-11-02', '200.20');
+  await buy('D-3', '2026-11-03', '3000.00', { currency: 'LKR' });
+  await buy('D-4', '2026-11-04', '5.05', { supplierId: other.supplierId, lines: other.lines });
+  await save('D-DRAFT', '2026-11-05', '999.00');
+  await decide(await save('D-NO', '2026-11-05', '888.00'), 2, 'reject');
+
+  const all = await read();
+  expect(all).toMatchObject({ pendingReview: 1, openAlerts: { count: 1, more: false },
+    spend: [{ currency: 'LKR', invoices: 1, total: '3000.00' }, { currency: 'USD', invoices: 3, total: '305.35' }] });
+  expect(all.recent.map((item: { invoiceNumber: string }) => item.invoiceNumber)).toEqual(['D-4', 'D-3', 'D-2', 'D-1']);
+  expect(all.recent[3]).toEqual({ invoiceId: first, revision: 2, invoiceNumber: 'D-1', date: '2026-11-01', supplier: 'Synthetic supplier DASH',
+    currency: 'USD', total: '100.10', approvedAt: expect.any(String) });
+  expect(await read('?supplierId=' + other.supplierId)).toMatchObject({ spend: [{ currency: 'USD', invoices: 1, total: '5.05' }], pendingReview: 1, openAlerts: { count: 0 } });
+  expect(await read('?from=2026-11-02&to=2026-11-02')).toMatchObject({ spend: [{ currency: 'USD', invoices: 1, total: '200.20' }], openAlerts: { count: 1 } });
+
+  // An open amendment changes nothing. Once approved, its date and total replace the earlier ones.
+  status(await request('POST', route('/invoices/' + first + '/amend', space), auth, { expectedApprovedRevision: 2, reason: 'Correct' }, randomUUID()), 200);
+  await put(first, 3, 'D-1', '2026-10-01', '150.00');
+  expect(await read()).toMatchObject({ spend: all.spend, pendingReview: 2 });
+  await decide(first, 4);
+  expect((await read()).spend).toEqual([all.spend[0], { currency: 'USD', invoices: 3, total: '355.25' }]);
+  expect((await read('?from=2026-11-01&to=2026-11-01')).spend).toEqual([]);
+  expect((await read()).recent[0]).toMatchObject({ invoiceNumber: 'D-1', revision: 4 });
+
+  expect(status(await request('GET', route('/dashboard'), reviewer), 200).json().pendingReview).toBeGreaterThan(0);
+  const seen = status(await request('GET', route('/dashboard'), viewer), 200).json();
+  expect(seen.pendingReview).toBeNull();
+  expect(seen.recent).toHaveLength(10);
+  expect(seen.spend.length).toBeGreaterThan(0);
+  status(await request('GET', route('/dashboard', space)), 401);
+  status(await request('GET', route('/dashboard', space), viewer), 404);
+  for (const query of ['from=2026-02-30', 'currency=USD', 'tenantId=' + tenant]) status(await request('GET', route('/dashboard?' + query), viewer), 422);
+}, 30_000);

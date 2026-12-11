@@ -115,6 +115,8 @@ test('manual invoice against a disposable local database', async ({ page }, test
   await expect(page.getByText('Approved', { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('manual-invoice-approved.png'), fullPage: true });
 
+  await expect(page.locator('.invoice-figures')).toContainText('Spending in USD20.001 approved invoice');
+  await expect(page.locator('.invoice-figures')).toContainText('Waiting for review0');
   await page.getByText('Price history', { exact: true }).click();
   await page.getByRole('button', { name: 'Show prices' }).click();
   const prices = page.getByRole('list', { name: 'Prices' }).getByRole('listitem');

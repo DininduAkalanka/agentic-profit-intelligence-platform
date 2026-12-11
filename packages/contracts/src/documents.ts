@@ -3,8 +3,9 @@ import { comparisonResultSchema, healthSchema, invoiceSchema, manualDraftSchema,
 
 import { tenantSchemas } from './tenancy.ts';
 import { importError, reviewSchemas } from './manual-review.ts';
+import { dashboardSchemas } from './dashboard.ts';
 import { priceSchemas } from './prices.ts';
-const operations = { ...tenantSchemas, ...reviewSchemas, ...priceSchemas };
+const operations = { ...tenantSchemas, ...reviewSchemas, ...priceSchemas, ...dashboardSchemas };
 
 const json = (schema: z.ZodType) => z.toJSONSchema(schema, { target: 'draft-2020-12' });
 const ref = (name: string) => ({ $ref: '#/components/schemas/' + name });
@@ -123,6 +124,10 @@ export const openapi = {
     },
     '/api/v1/tenants/{tenantId}/price-observations': {
       get: protectedOperation('listPriceObservations','PriceObservationPage','200',[tenantParam,...priceFilters]),
+    },
+    '/api/v1/tenants/{tenantId}/dashboard': {
+      get: protectedOperation('readDashboard','Dashboard','200',[tenantParam,
+        ...priceFilters.filter(({ name }) => ['supplierId','from','to'].includes(name))]),
     },
     '/api/v1/tenants/{tenantId}/alerts': {
       get: protectedOperation('listAlerts','PriceAlertPage','200',[tenantParam,...priceFilters,

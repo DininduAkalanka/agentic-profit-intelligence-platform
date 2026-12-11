@@ -96,3 +96,11 @@
 .invoice-duplicate tbody th { color: var(--muted); font-weight: 500; }
 .invoice-alert-filter { margin-top: 12px; max-width: 220px; }
 .invoice-prices li > .invoice-actions { margin-top: 6px; }
+.invoice-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 10px; margin: 14px 0; }
+.invoice-figures > div { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.invoice-figures dt { color: var(--muted); font-size: 13px; }
+.invoice-figures dd { margin: 2px 0 0; font-size: 20px; font-weight: 650; overflow-wrap: anywhere; }
+.invoice-figures dd > :is(small, button) { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.invoice-figures dd > button { color: var(--pine); }
+.invoice-catalog h3 { font-size: 15px; margin-top: 16px; }
+.invoice-overview-stale { margin: 10px 0 0; }
