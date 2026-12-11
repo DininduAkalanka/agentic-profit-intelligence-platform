@@ -37,7 +37,7 @@ test('stale edits reload the saved revision before another approval attempt', as
       await route.fulfill({ json: { items: [{ id: tenant, name: 'Synthetic workspace', role: 'reviewer' }], nextCursor: null } });
       return;
     }
-    if ([root + '/suppliers', root + '/products', root + '/documents'].includes(path)) {
+    if ([root + '/suppliers', root + '/products', root + '/documents', root + '/alerts'].includes(path)) {
       await route.fulfill({ json: { items: [], nextCursor: null } });
       return;
     }
@@ -377,4 +377,53 @@ test('a possible duplicate blocks approval until it is marked as different', asy
   await expect(notice).toContainText('Marked as different: Second delivery');
   await expect(notice.getByRole('button', { name: 'Mark as different' })).toHaveCount(0);
   await expect(approve).toBeEnabled();
+});
+
+test('a reviewer works through price alerts', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const source = (lineId: string, invoiceNumber: string, date: string, unitCost: string) => ({ lineId, invoiceId: documentId, invoiceNumber, date, unitCost });
+  const entry = (lineId: string, product: string) => ({ ...source(lineId, 'INV-' + lineId, '2026-11-03', '2.400000'), supplier: { id: 's', name: 'Synthetic supplier' },
+    product: { id: 'p', name: product }, currency: 'USD', baseUnit: 'kg', taxTreatment: 'recoverable', type: 'price_increase', status: 'open', version: 0, decision: null,
+    comparison: { baseline: source('base', 'INV-0', '2026-11-01', '2.000000'), changePct: '20.00', estimatedImpact: '12.00', increaseAlert: true } });
+  let open = [entry('1', 'Rice'), entry('2', 'Flour')];
+  const queries: string[] = [], bodies: unknown[] = [];
+  await openInvoice(page, openRecord);
+  await page.route('**/alerts{,/*,?*}', async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (request.method() === 'PATCH') {
+      const id = url.pathname.split('/').at(-1);
+      bodies.push([id, request.postDataJSON()]);
+      open = open.filter(item => item.lineId !== id);
+      await route.fulfill(id === '2' ? { status: 409, json: { code: 'alert_changed' } } : { json: {} });
+    } else {
+      queries.push(url.search);
+      await route.fulfill({ json: { items: url.searchParams.get('status') === 'open' ? open : [], nextCursor: null } });
+    }
+  });
+  await page.reload();
+  await page.getByLabel('Synthetic session token').fill('first-session');
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByText('Price alerts (2)', { exact: true }).click();
+  const items = page.getByRole('list', { name: 'Price alerts' }).getByRole('listitem');
+  await expect(items.first()).toContainText('Up 20.00%');
+  await page.screenshot({ path: testInfo.outputPath('alerts.png'), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await items.first().getByRole('button', { name: 'Acknowledge' }).click();
+  const reason = page.getByLabel('Reason', { exact: true }).locator('visible=true');
+  await expect(reason).toBeFocused();
+  await reason.fill('Supplier raised it');
+  await page.getByRole('button', { name: 'Confirm acknowledge' }).click();
+  await expect(page.getByRole('status')).toHaveText('Alert acknowledged.');
+  await expect(page.getByText('Price alerts (1)', { exact: true })).toBeVisible();
+  await items.first().getByRole('button', { name: 'Dismiss' }).click();
+  await reason.fill('One-off');
+  await page.getByRole('button', { name: 'Confirm dismiss' }).click();
+  await expect(page.locator('.invoice-alert')).toContainText('This alert has changed.');
+  await expect(page.getByText('No open price alerts.')).toBeVisible();
+  await page.getByLabel('Alert status').selectOption('dismissed');
+  await expect(page.getByText('No dismissed price alerts.')).toBeVisible();
+  expect(bodies).toEqual([
+    ['1', { baselineLineId: 'base', expectedVersion: 0, status: 'acknowledged', reason: 'Supplier raised it' }],
+    ['2', { baselineLineId: 'base', expectedVersion: 0, status: 'dismissed', reason: 'One-off' }]]);
+  expect(queries).toEqual(['?status=open', '?status=open', '?status=open', '?status=dismissed']);
 });

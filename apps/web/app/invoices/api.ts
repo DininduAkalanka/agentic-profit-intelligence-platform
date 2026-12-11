@@ -91,6 +91,7 @@ export function message(error: unknown) {
       if (error.code === 'duplicate_supplier') return 'A supplier with this name already exists. Choose it from the supplier list.';
       if (error.code === 'duplicate_product') return 'A product with this name already exists. Choose it from the product list.';
       if (error.code === 'pack_unchanged') return 'This pack size is already saved. Choose it on the invoice line.';
+      if (error.code === 'alert_changed') return 'This alert has changed. The list now shows its latest state.';
       return 'The request conflicts with a saved change. Reload the latest revision before editing again.';
     case 413: return 'The draft or file exceeds the allowed size.';
     case 400: case 415: case 422: return validationMessages[error.code ?? ''] ?? 'Review the saved fields and totals before trying again.';

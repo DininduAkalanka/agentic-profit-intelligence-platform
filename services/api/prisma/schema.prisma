@@ -62,6 +62,7 @@ model Membership {
   issuedInvitations Invitation[]
   manualReceipts ManualReceipt[]
   duplicateDecisions DuplicateDecision[]
+  alertDecisions AlertDecision[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, issuer, subject])
@@ -194,6 +195,8 @@ model InvoiceLine {
   taxTreatment      String   @map("tax_treatment")
   revision     InvoiceRevision @relation(fields: [tenantId, supplierId, revisionId], references: [tenantId, supplierId, id], onDelete: Restrict)
   product      Product         @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict)
+  alertDecisions    AlertDecision[] @relation("line")
+  baselineDecisions AlertDecision[] @relation("baseline")
   mapping      UnitMapping?    @relation(fields: [tenantId, supplierId, productId, mappingId], references: [tenantId, supplierId, productId, id], onDelete: Restrict)
 
   @@unique([tenantId, id])
@@ -264,4 +267,22 @@ model DuplicateDecision {
 
   @@id([tenantId, documentId, revision, otherId, otherRevision, ruleVersion])
   @@map("duplicate_decisions")
+}
+
+model AlertDecision {
+  tenantId       String      @map("tenant_id") @db.Uuid
+  lineId         String      @map("line_id") @db.Uuid
+  baselineLineId String      @map("baseline_line_id") @db.Uuid
+  ruleVersion    Int         @map("rule_version")
+  version        Int
+  status         String
+  reason         String      @db.VarChar(500)
+  decidedBy      String      @map("decided_by") @db.Uuid
+  decidedAt      DateTime    @default(now()) @map("decided_at") @db.Timestamptz(3)
+  line           InvoiceLine @relation("line", fields: [tenantId, lineId], references: [tenantId, id], onDelete: Restrict)
+  baseline       InvoiceLine @relation("baseline", fields: [tenantId, baselineLineId], references: [tenantId, id], onDelete: Restrict)
+  decider        Membership  @relation(fields: [tenantId, decidedBy], references: [tenantId, id], onDelete: Restrict)
+
+  @@id([tenantId, lineId, baselineLineId, ruleVersion, version])
+  @@map("alert_decisions")
 }

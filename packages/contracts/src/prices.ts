@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { decimalText, reviewReasonSchema } from './schemas.ts';
-import { id, pagination } from './tenancy.ts';
+import { id, pagination, printable } from './tenancy.ts';
 
 const canonicalId = id.toLowerCase();
 const currency = z.enum(['USD', 'LKR']);
@@ -24,7 +24,22 @@ export const priceObservation = source.extend({
 });
 export const priceQuery = pagination.extend({ supplierId: canonicalId.optional(), productId: canonicalId.optional(),
   currency: currency.optional(), from: date.optional(), to: date.optional() });
+const alertStatus = z.enum(['open', 'acknowledged', 'dismissed']);
+export const priceAlert = priceObservation.omit({ reason: true }).extend({
+  comparison: priceObservation.shape.comparison.unwrap(), type: z.literal('price_increase'), status: alertStatus,
+  // The number of decisions so far. Send it back with the next one.
+  version: z.number().int().min(0),
+  decision: z.strictObject({ reason: z.string(), decidedAt: z.iso.datetime() }).nullable(),
+});
+export const alertQuery = priceQuery.extend({ status: alertStatus.optional(), type: z.literal('price_increase').optional() });
+export const alertDecision = z.strictObject({
+  baselineLineId: canonicalId, expectedVersion: z.number().int().min(0).max(2147483646), status: alertStatus.exclude(['open']),
+  reason: z.string().trim().min(1).max(500).regex(printable),
+});
 export const priceSchemas = {
+  PriceAlert: priceAlert, AlertDecision: alertDecision,
+  PriceAlertPage: z.strictObject({ items: z.array(priceAlert).max(100), nextCursor: id.nullable() }),
   PriceObservationPage: z.strictObject({ items: z.array(priceObservation).max(100), nextCursor: id.nullable() }),
 };
+export type PriceAlert = z.infer<typeof priceAlert>;
 export type PriceObservation = z.infer<typeof priceObservation>;

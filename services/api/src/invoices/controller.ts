@@ -1,16 +1,17 @@
 import type { FastifyReply } from 'fastify';
 import { importInvoices } from './import.js';
 import type { z } from 'zod';
-import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Patch, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import { manualRequestSchema } from '@profitguard/contracts';
 import { amendment, decision, distinctInput, draftSave, exportPagination, importQuery, packCreate, packPagination, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
-import { priceQuery } from '@profitguard/contracts/prices';
+import { alertDecision, alertQuery, priceQuery } from '@profitguard/contracts/prices';
 import { id } from '@profitguard/contracts/tenancy';
 import { failure, TENANCY, TenantAccess } from '../tenancy/access.js';
 import { Actor, SessionGuard } from '../tenancy/guard.js';
 import type { Identity } from '../tenancy/session.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { exportInvoices } from './export.js';
+import { decideAlert, listAlerts } from './alerts.js';
 import { createPack, listPacks } from './packs.js';
 import { listPrices } from './prices.js';
 import { amendInvoice, createDocument, decideDocument, listDocuments, markDistinct, readDocument, requireReviewer, saveDocument } from './review.js';
@@ -154,6 +155,19 @@ export class ManualInvoiceController {
     const scope = tenantId(tenant);
     const filter = parse(priceQuery, query);
     return this.access.transact(actor, scope, tx => listPrices(tx, scope, filter));
+  }
+
+  @Get('alerts')
+  alerts(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Query() query: unknown) {
+    const scope = tenantId(tenant);
+    const filter = parse(alertQuery, query);
+    return this.access.transact(actor, scope, tx => listAlerts(tx, scope, filter));
+  }
+
+  @Patch('alerts/:id')
+  decideOnAlert(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Param('id') alert: string, @Body() input: unknown) {
+    const scope = tenantId(tenant);
+    return this.access.transact(actor, scope, tx => decideAlert(tx, scope, tenantId(alert), parse(alertDecision, input)));
   }
 
   @Get('unit-mappings')
