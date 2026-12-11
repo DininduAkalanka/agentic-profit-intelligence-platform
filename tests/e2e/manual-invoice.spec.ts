@@ -249,3 +249,37 @@ test('a session that expires while pack sizes load can be renewed', async ({ pag
   expect(renewed).toBe(true);
   await expect(page.getByRole('combobox', { name: 'Supplier', exact: true })).toHaveValue(supplierId);
 });
+
+test('a CSV file shows its errors, then imports after a repeat warning', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await openInvoice(page, openRecord);
+  const calls: { type: string | undefined; body: string | null; query: string; key: string | undefined }[] = [];
+  await page.route('**/documents{,?*}', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST') {
+      await route.fulfill({ json: { items: [{ documentId, revision: 1, state: 'needs_review', approvedRevision: null, invoiceNumber: 'FROM-CSV' }], nextCursor: null } });
+      return;
+    }
+    calls.push({ type: request.headers()['content-type'], body: request.postData(), query: new URL(request.url()).search, key: request.headers()['idempotency-key'] });
+    if (calls.length === 1) await route.fulfill({ status: 422, json: { code: 'invalid_csv', errors: [{ row: 3, column: 'product', code: 'unknown_product' }] } });
+    else if (calls.length === 2) await route.fulfill({ status: 409, json: { code: 'duplicate_file' } });
+    else await route.fulfill({ status: 201, json: { sha256: 'x', documents: [{ documentId, reference: 'A', lines: 1 }] } });
+  });
+  await page.getByText('Import from CSV', { exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Download the template' })).toHaveAttribute('download', 'invoice-import-v1.csv');
+  const file = page.getByLabel('CSV file');
+  await file.setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('first') });
+  await page.getByRole('button', { name: 'Import drafts' }).click();
+  await expect(page.getByText('Row 3, product')).toBeVisible();
+  await expect(page.getByText('Nothing was imported.', { exact: false })).toBeVisible();
+  await file.setInputFiles({ name: 'b.csv', mimeType: 'text/csv', buffer: Buffer.from('second') });
+  await expect(page.getByText('Row 3, product')).toBeHidden();
+  await page.getByRole('button', { name: 'Import drafts' }).click();
+  await expect(page.getByText('This file was imported before.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Import again' }).click();
+  await expect(page.getByRole('status')).toHaveText('1 draft imported. Review it before approval.');
+  await expect(page.getByRole('button', { name: /FROM-CSV/ })).toBeVisible();
+  expect(calls.map(call => [call.type, call.body, call.query])).toEqual([['text/csv', 'first', ''], ['text/csv', 'second', ''], ['text/csv', 'second', '?repeat=true']]);
+  expect(new Set(calls.map(call => call.key)).size).toBe(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});

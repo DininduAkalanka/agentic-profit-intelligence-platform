@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { CsvImport, type ImportOutcome } from './csv-import';
 import { DraftEditor } from './draft-editor';
 import {
   ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
@@ -127,6 +128,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
   const reasonInput = useRef<HTMLTextAreaElement>(null);
   const running = useRef(false);
   const createKey = useRef<{ tenantId: string; key: string } | null>(null);
+  const importKey = useRef<{ request: string; key: string } | null>(null);
   const reviewKey = useRef<{ request: string; key: string } | null>(null);
   const [connected, setConnected] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -275,6 +277,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     setExpired(false);
     createKey.current = null;
     reviewKey.current = null;
+    importKey.current = null;
     setConnected(false);
     setWorkspaces(emptyPage);
     setWorkspace(null);
@@ -335,6 +338,29 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       saveRecord(record);
       setNotice('Manual draft created.');
     });
+  }
+
+  async function importCsv(file: File, repeat: boolean): Promise<ImportOutcome> {
+    if (!workspace) return 'failed';
+    let outcome: ImportOutcome = 'failed';
+    const path = tenantPath(workspace.id) + '/documents';
+    const request = JSON.stringify([path, repeat, file.name, file.size, file.lastModified]);
+    await run(async () => {
+      if (importKey.current?.request !== request) importKey.current = { request, key: crypto.randomUUID() };
+      const result = await api<{ documents: unknown[] }>(token.current, path + (repeat ? '?repeat=true' : ''), {
+        method: 'POST', file, key: importKey.current.key,
+      });
+      importKey.current = null;
+      outcome = 'done';
+      setDocuments(await api<Page<Summary>>(token.current, path));
+      const count = result.documents.length;
+      setNotice(count === 1 ? '1 draft imported. Review it before approval.' : count + ' drafts imported. Review each one before approval.');
+    }, caught => {
+      if (caught instanceof ApiFailure && caught.code === 'duplicate_file') outcome = 'repeat';
+      else if (caught instanceof ApiFailure && caught.errors.length) outcome = caught.errors;
+      else setError(message(caught));
+    });
+    return outcome;
   }
 
   function openRecord(documentId: string) {
@@ -486,6 +512,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                       setDocuments(previous => appendPage(previous, page));
                     })}>More invoices</button>}
                 </section>
+                <CsvImport key={'import-' + workspace.id} disabled={busy} submit={importCsv} />
                 {(canReview || catalog.suppliers.nextCursor || catalog.products.nextCursor) && (
                   <details className="invoice-card invoice-catalog" key={workspace.id}>
                     <summary>Suppliers and products</summary>

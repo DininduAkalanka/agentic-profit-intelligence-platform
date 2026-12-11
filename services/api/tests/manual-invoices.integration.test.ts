@@ -537,3 +537,77 @@ it('gives competing pack size corrections separate versions and takes no direct 
     has_table_privilege('profitguard_app','unit_mappings','UPDATE') AS edit`);
   expect(rows).toEqual([{ add: false, edit: false }]);
 });
+
+const csvHeader = 'invoice_ref,supplier,invoice_number,invoice_date,currency,freight_basis,invoice_discount,fees,total,product,quantity,unit,pack_name,subtotal,line_discount,discount_eligible,tax,tax_treatment';
+function upload(auth: string | undefined, csv: string | Buffer, key = randomUUID(), query = '', workspaceId = tenant) {
+  return app.inject({ method: 'POST', url: '/api/v1' + route('/documents' + query, workspaceId), payload: csv,
+    headers: { 'content-type': 'text/csv; charset=utf-8', 'idempotency-key': key, ...(auth ? { authorization: auth } : {}) } });
+}
+
+it('imports a CSV file into drafts that a reviewer can approve', async () => {
+  const draft = await purchase('CSV-1');
+  status(await request('POST', route('/unit-mappings'), reviewer, { supplierId: draft.supplierId, productId: draft.lines[0]!.productId,
+    label: 'Csv bag', baseUnitsPerPack: '500', evidence: 'Synthetic' }), 201);
+  const name = ' synthetic  SUPPLIER csv-1', product = 'Synthetic rice CSV-1';
+  const csv = [csvHeader,
+    `A,${name},CSV-1,2026-11-01,USD,excluded,1.00,0.00,42.00,${product},2,kg,,24.00,1.00,yes,0.00,recoverable`,
+    `B,,=1+1,,,,,,,,,,,,,,,`,
+    `A,${name},CSV-1,2026-11-01,USD,excluded,1.00,0.00,42.00,${product},3,pack,csv BAG,20.00,0.00,no,0.00,recoverable`].join('\r\n');
+  const count = async () => (await fixture.query('SELECT count(*)::int AS n FROM manual_documents WHERE tenant_id=$1', [tenant])).rows[0].n;
+  const before = await count();
+  status(await upload(undefined, csv), 401);
+  status(await upload(viewer, csv), 403);
+  status(await upload(foreignOwner, csv), 404);
+  expect(status(await upload(foreignOwner, csv, randomUUID(), '', foreignTenant), 422).json().errors).toMatchObject([
+    { row: 2, column: 'supplier', code: 'unknown_supplier' }, { row: 2, column: 'product', code: 'unknown_product' }, { row: 4, column: 'product', code: 'unknown_product' }]);
+  expect(await count()).toBe(before);
+  const key = randomUUID();
+  const both = await Promise.all([upload(reviewer, csv, key), upload(reviewer, csv, key)]);
+  expect(both.map(response => response.statusCode).sort()).toEqual([200, 201]);
+  const result = both[0].json<{ sha256: string; documents: { documentId: string; reference: string; lines: number }[] }>();
+  expect(both[1].json()).toEqual(result);
+  expect(result.documents).toMatchObject([{ reference: 'A', lines: 2 }, { reference: 'B', lines: 1 }]);
+  expect(await count()).toBe(before + 2);
+  const [first, second] = result.documents.map(item => documentPath(item.documentId));
+  expect(status(await request('GET', first + '/draft', reviewer), 200).json()).toMatchObject({ revision: 1, state: 'needs_review', approvedRevision: null,
+    invoiceNumber: 'CSV-1', draft: { supplierId: draft.supplierId, total: '42.00' }, validation: { reason: null } });
+  expect(status(await request('GET', second + '/draft', reviewer), 200).json()).toMatchObject({ invoiceNumber: '=1+1', draft: { supplierId: null, total: null },
+    validation: { reason: 'incomplete_draft' } });
+  status(await request('POST', first + '/approve', reviewer, { expectedRevision: 1, reason: 'Checked import' }, randomUUID()), 200);
+  const { rows } = await fixture.query(`SELECT l.base_quantity::text FROM invoice_lines l JOIN invoice_revisions r ON r.id=l.revision_id
+    WHERE r.invoice_id=$1 ORDER BY position`, [result.documents[0]!.documentId]);
+  expect(rows).toEqual([{ base_quantity: '2000.000000' }, { base_quantity: '1500.000000' }]);
+  const { rows: events } = await fixture.query("SELECT details FROM audit_events WHERE target_id=$1 AND action='manual_created'", [result.documents[0]!.documentId]);
+  expect(events).toEqual([{ details: { revision: 1, reason: 'CSV import sha256 ' + result.sha256 + ', rows 2 to 4' } }]);
+
+  expect(status(await upload(reviewer, csv), 409).json().code).toBe('duplicate_file');
+  expect(await count()).toBe(before + 2);
+  status(await upload(reviewer, csv, randomUUID(), '?repeat=true'), 201);
+  expect(await count()).toBe(before + 4);
+  expect(status(await upload(reviewer, csv.replaceAll('42.00', '43.00'), key), 409).json().code).toBe('idempotency_conflict');
+  expect(await count()).toBe(before + 4);
+});
+
+it('rejects a bad CSV file as a whole and accepts files only where they belong', async () => {
+  const draft = await purchase('CSV-BAD');
+  const good = 'A,Synthetic supplier CSV-BAD,X,2026-11-01,USD,excluded,0,0,1,Synthetic rice CSV-BAD,1,kg,,1,0,yes,0,recoverable';
+  const bad = status(await upload(reviewer, [csvHeader, good, good.replace(',kg,,', ',pack,No such pack,').replace('A,', 'B,')].join('\n')), 422);
+  expect(bad.headers['content-type']).toContain('application/problem+json');
+  expect(bad.json()).toMatchObject({ code: 'invalid_csv', retryable: false, errors: [{ row: 3, column: 'pack_name', code: 'unknown_pack' }] });
+  expect((await fixture.query('SELECT id FROM manual_drafts WHERE payload->>$1=$2', ['supplierId', draft.supplierId])).rowCount).toBe(0);
+  status(await upload(reviewer, csvHeader + '\n' + good, 'not-a-key' as ReturnType<typeof randomUUID>), 422);
+  status(await upload(reviewer, Buffer.alloc(2 * 1024 * 1024 + 1, 'a')), 413);
+  status(await app.inject({ method: 'POST', url: '/api/v1' + route('/suppliers'), payload: 'a', headers: { authorization: reviewer, 'content-type': 'text/csv' } }), 415);
+  const anonymous = status(await upload(undefined, Buffer.alloc(3 * 1024 * 1024, 'a')), 401);
+  expect(anonymous.json().code).toBe('session_required');
+});
+
+it('imports the largest allowed file within the time limit', async () => {
+  await purchase('CSV-MAX');
+  const rows = Array.from({ length: 2000 }, (_, i) =>
+    `R${i},Synthetic supplier CSV-MAX,M${i},2026-11-01,USD,excluded,0,0,1,Synthetic rice CSV-MAX,1,kg,,1,0,yes,0,recoverable`);
+  const started = Date.now();
+  const result = status(await upload(reviewer, [csvHeader, ...rows].join('\n')), 201).json<{ documents: unknown[] }>();
+  expect(result.documents).toHaveLength(2000);
+  expect(Date.now() - started).toBeLessThan(15_000);
+}, 30_000);

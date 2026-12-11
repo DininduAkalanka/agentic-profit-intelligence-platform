@@ -1,8 +1,9 @@
 import type { FastifyReply } from 'fastify';
+import { importInvoices } from './import.js';
 import type { z } from 'zod';
 import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query, Res, UseGuards } from '@nestjs/common';
 import { manualRequestSchema } from '@profitguard/contracts';
-import { amendment, decision, draftSave, exportPagination, packCreate, packPagination, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
+import { amendment, decision, draftSave, exportPagination, importQuery, packCreate, packPagination, productCreate, reviewPagination, supplierCreate } from '@profitguard/contracts/manual-review';
 import { id } from '@profitguard/contracts/tenancy';
 import { failure, TENANCY, TenantAccess } from '../tenancy/access.js';
 import { Actor, SessionGuard } from '../tenancy/guard.js';
@@ -57,9 +58,17 @@ export class ManualInvoiceController {
 
   @Post('documents')
   async create(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Body() input: unknown,
-    @Headers('idempotency-key') key: unknown, @Res({ passthrough: true }) response: FastifyReply) {
-    parse(manualRequestSchema, input);
+    @Headers('idempotency-key') key: unknown, @Query() query: unknown, @Res({ passthrough: true }) response: FastifyReply) {
     const scope = tenantId(tenant);
+    if (Buffer.isBuffer(input)) {
+      const { repeat } = parse(importQuery, query);
+      const importKey = parse(id, key).toLowerCase();
+      const imported = await this.access.transact(actor, scope,
+        tx => importInvoices(tx, scope, importKey, input, repeat === 'true'), { timeout: 20_000 });
+      response.code(imported.replay ? 200 : 201);
+      return imported.value;
+    }
+    parse(manualRequestSchema, input);
     const normalizedKey = parse(id, key).toLowerCase();
     const result = await this.access.transact(actor, scope, tx => createDocument(tx, scope, normalizedKey));
     response.code(result.replay ? 200 : 201);

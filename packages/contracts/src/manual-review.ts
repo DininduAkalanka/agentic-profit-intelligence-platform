@@ -40,6 +40,21 @@ export const supplierCreate = z.strictObject({ name });
 export const productCreate = z.strictObject({ name, baseUnit });
 export const productResult = productCreate.extend({ id });
 export const productPage = z.strictObject({ items: z.array(productResult).max(100), nextCursor: id.nullable() });
+// Version 1 of the import template. The header must name exactly these columns.
+export const importColumns = ['invoice_ref', 'supplier', 'invoice_number', 'invoice_date', 'currency', 'freight_basis', 'invoice_discount', 'fees',
+  'total', 'product', 'quantity', 'unit', 'pack_name', 'subtotal', 'line_discount', 'discount_eligible', 'tax', 'tax_treatment'] as const;
+export const importError = z.strictObject({
+  row: z.number().int().min(1), column: z.enum(importColumns).nullable(),
+  code: z.enum(['invalid_encoding', 'invalid_header', 'invalid_structure', 'empty_file', 'too_many_rows', 'too_many_lines', 'required',
+    'invalid_text', 'invalid_amount', 'invalid_quantity', 'invalid_date', 'invalid_choice', 'conflicting_value',
+    'unknown_supplier', 'unknown_product', 'unknown_pack']),
+});
+export type ImportError = z.infer<typeof importError>;
+export const documentImport = z.strictObject({
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  documents: z.array(z.strictObject({ documentId: id, reference: z.string(), lines: z.number().int().min(1).max(100) })).min(1).max(2000),
+});
+export const importQuery = z.strictObject({ repeat: z.literal('true').optional() });
 export const packCreate = z.strictObject({ supplierId: canonicalId, productId: canonicalId, label: name,
   baseUnitsPerPack: decimalText.regex(/[1-9]/), evidence: reason });
 export const packResult = packCreate.omit({ evidence: true }).extend({ id, version: revision });
@@ -51,6 +66,7 @@ export const reviewSchemas = { DraftSave: draftSave, InvoiceDecision: decision, 
   ManualRecord: manualRecord, ManualPage: manualPage, SupplierCreate: supplierCreate,
   SupplierResult: supplierCreate.extend({ id }),
   ProductCreate: productCreate, ProductResult: productResult, ProductPage: productPage,
-  PackSizeCreate: packCreate, PackSize: packResult, PackSizePage: packPage };
+  PackSizeCreate: packCreate, PackSize: packResult, PackSizePage: packPage,
+  InvoiceImport: documentImport };
 export type Draft = z.infer<typeof draftInput>;
 export type ManualRecord = z.infer<typeof manualRecord>;
