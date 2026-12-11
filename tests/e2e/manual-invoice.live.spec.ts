@@ -68,6 +68,14 @@ test('manual invoice against a disposable local database', async ({ page }, test
   await page.getByRole('button', { name: 'Add product' }).click();
   await expect(page.getByRole('status')).toHaveText('Product added.');
 
+  await page.getByLabel('Pack supplier').selectOption({ label: 'Synthetic supplier ' + suffix });
+  await page.getByLabel('Pack product').selectOption({ label: 'Synthetic rice ' + suffix });
+  await page.getByLabel('Pack name').fill('Bag');
+  await page.getByLabel('Amount in one pack (kg)').fill('10');
+  await page.getByLabel('Where the size is stated').fill('Synthetic source');
+  await page.getByRole('button', { name: 'Add pack size' }).click();
+  await expect(page.getByRole('status')).toHaveText('Pack size added.');
+
   await page.getByRole('button', { name: 'New draft' }).click();
   await expect(page.getByRole('status')).toHaveText('Manual draft created.');
   await expect(page.getByRole('button', { name: 'Approve invoice', exact: true })).toBeDisabled();
@@ -87,6 +95,13 @@ test('manual invoice against a disposable local database', async ({ page }, test
   await page.getByLabel('Line discount').fill('0.00');
   await page.getByLabel('Tax', { exact: true }).fill('0.00');
   await page.getByLabel('Tax treatment').selectOption('nonrecoverable');
+  await page.getByRole('button', { name: 'Add line' }).click();
+  const second = page.getByRole('group', { name: 'Line 2' });
+  await second.getByRole('combobox', { name: 'Product', exact: true }).selectOption({ label: 'Synthetic rice ' + suffix + ' (kg)' });
+  await second.getByLabel('Quantity', { exact: true }).fill('3');
+  await second.getByRole('combobox', { name: 'Unit', exact: true }).selectOption({ label: 'Bag (10 kg)' });
+  for (const label of ['Subtotal before discounts and tax', 'Line discount', 'Tax']) await second.getByLabel(label, { exact: true }).fill('0.00');
+  await second.getByLabel('Tax treatment').selectOption('nonrecoverable');
   await page.getByRole('button', { name: 'Save draft' }).click();
   await expect(page.getByRole('status')).toHaveText('Draft saved.');
 

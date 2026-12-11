@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { DraftEditor } from './draft-editor';
 import {
-  ApiFailure, api, baseUnits, documentPath, message, nextPage, statusLabel, tenantPath,
-  type BaseUnit, type Currency, type Draft, type Invoice, type Page, type Product, type Summary, type Supplier, type Workspace,
+  ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
+  type BaseUnit, type Currency, type Draft, type Invoice, type Pack, type PackInput, type Page, type Product, type Summary, type Supplier, type Workspace,
 } from './api';
 
 type Catalog = { suppliers: Page<Supplier>; products: Page<Product> };
@@ -52,6 +52,51 @@ function CatalogForm({ product, disabled, submit }: {
   );
 }
 
+function PackForm({ catalog, disabled, submit }: { catalog: Catalog; disabled: boolean; submit: (input: PackInput) => Promise<boolean> }) {
+  const empty = { supplierId: '', productId: '', label: '', baseUnitsPerPack: '', evidence: '' };
+  const [input, setInput] = useState(empty);
+  const unit = catalog.products.items.find(product => product.id === input.productId)?.baseUnit;
+  const set = (key: keyof typeof empty) => (event: { target: { value: string } }) => {
+    const { value } = event.target;
+    setInput(previous => ({ ...previous, [key]: value }));
+  };
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    const label = input.label.trim(), evidence = input.evidence.trim();
+    if (!label || !evidence) return;
+    if (await submit({ ...input, label, evidence })) setInput(previous => ({ ...empty, supplierId: previous.supplierId }));
+  }
+
+  return (
+    <form className="invoice-catalog-form" onSubmit={onSubmit}>
+      <label className="invoice-field"><span>Pack supplier</span>
+        <select value={input.supplierId} onChange={set('supplierId')} required disabled={disabled}>
+          <option value="">Choose a supplier</option>
+          {byName(catalog.suppliers.items).map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      <label className="invoice-field"><span>Pack product</span>
+        <select value={input.productId} onChange={set('productId')} required disabled={disabled}>
+          <option value="">Choose a product</option>
+          {byName(catalog.products.items).map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+      <label className="invoice-field"><span>Pack name</span>
+        <input value={input.label} onChange={set('label')} maxLength={120} placeholder="Bag" required disabled={disabled} />
+      </label>
+      <label className="invoice-field"><span>Amount in one pack{unit ? ` (${unit})` : ''}</span>
+        <input value={input.baseUnitsPerPack} onChange={set('baseUnitsPerPack')} inputMode="decimal" required disabled={disabled}
+          pattern="(?=.*[1-9])(0|[1-9][0-9]{0,13})(\.[0-9]{1,6})?" title="A number above zero, such as 10 or 0.5" />
+      </label>
+      <label className="invoice-field"><span>Where the size is stated</span>
+        <input value={input.evidence} onChange={set('evidence')} maxLength={500} placeholder="Supplier invoice or label" required disabled={disabled} />
+      </label>
+      <button type="submit" className="invoice-button" disabled={disabled}>Add pack size</button>
+    </form>
+  );
+}
+
 function WorkspaceForm({ disabled, submit }: { disabled: boolean; submit: (name: string, currency: Currency) => Promise<boolean> }) {
   const [name, setName] = useState('');
   const [currency, setCurrency] = useState<Currency | ''>('');
@@ -90,6 +135,8 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [catalog, setCatalog] = useState<Catalog>({ suppliers: emptyPage, products: emptyPage });
   const [documents, setDocuments] = useState<Page<Summary>>(emptyPage);
+  const [packs, setPacks] = useState<Pack[]>([]);
+  const packSupplier = useRef<string | null>(null);
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -114,6 +161,28 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     if (expired) renewToken.current?.focus();
     else if (error) alert.current?.scrollIntoView({ block: 'center' });
   }, [expired, error]);
+
+  const workspaceId = workspace?.id;
+  const loadPacks = useCallback(async (supplierId: string | null) => {
+    packSupplier.current = supplierId;
+    setPacks([]);
+    if (!workspaceId || !supplierId) return;
+    try {
+      const loaded: Pack[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: Page<Pack> = await api(token.current,
+          tenantPath(workspaceId) + '/unit-mappings?supplierId=' + encodeURIComponent(supplierId) + (cursor ? '&after=' + cursor : ''));
+        loaded.push(...page.items);
+        cursor = page.nextCursor;
+      } while (cursor);
+      if (packSupplier.current === supplierId) setPacks(loaded);
+    } catch (caught) {
+      if (packSupplier.current !== supplierId) return;
+      if (token.current && caught instanceof ApiFailure && caught.status === 401) setExpired(true);
+      setError(message(caught));
+    }
+  }, [workspaceId]);
 
   async function run(work: () => Promise<void>, handleError?: (error: unknown) => void) {
     if (running.current) return false;
@@ -196,6 +265,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       await api<unknown>(credential, workspace && canReview ? tenantPath(workspace.id) + '/documents' : '/tenants');
       token.current = credential;
       setExpired(false);
+      await loadPacks(packSupplier.current);
       setNotice(dirty ? 'Reconnected. Your unsaved changes are still here.' : 'Reconnected.');
     });
   }
@@ -241,6 +311,15 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
         setCatalog(previous => ({ ...previous, suppliers: appendPage({ items: [supplier], nextCursor: null }, previous.suppliers) }));
         setNotice('Supplier added.');
       }
+    });
+  }
+
+  function createPack(input: PackInput) {
+    if (!workspace) return Promise.resolve(false);
+    return run(async () => {
+      await api<Pack>(token.current, tenantPath(workspace.id) + '/unit-mappings', { method: 'POST', body: input });
+      if (packSupplier.current === input.supplierId) await loadPacks(input.supplierId);
+      setNotice('Pack size added.');
     });
   }
 
@@ -413,6 +492,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                     {canReview && <>
                       <CatalogForm disabled={busy} submit={createCatalog} />
                       <CatalogForm product disabled={busy} submit={createCatalog} />
+                      <PackForm catalog={catalog} disabled={busy} submit={createPack} />
                     </>}
                     {(['suppliers', 'products'] as const).map(kind => catalog[kind].nextCursor && (
                       <button className="invoice-button" key={kind} type="button" disabled={busy} onClick={() => void run(async () => {
@@ -447,7 +527,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                         {showRejected ? 'Show approved invoice' : 'Show rejected amendment'}</button>
                     </div>}
                     <DraftEditor invoice={shown!} key={`${invoice.documentId}:${editEpoch}:${showRejected}`} suppliers={catalog.suppliers.items}
-                      products={catalog.products.items} editable={editable} busy={busy || stale} dirty={dirty}
+                      products={catalog.products.items} packs={packs} onSupplier={loadPacks} editable={editable} busy={busy || stale} dirty={dirty}
                       onDirty={() => setDirty(true)} onSave={updateDraft}
                       onDiscard={() => { setDirty(false); setEditEpoch(value => value + 1); }} />
                     {canReview && <section className="invoice-card" aria-label="Review decision">
