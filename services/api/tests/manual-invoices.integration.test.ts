@@ -300,6 +300,41 @@ it('exports exact active snapshots as spreadsheet-safe CSV with bounded cursor p
   expect(last.headers['x-next-cursor']).toBeUndefined();
 });
 
+it('allows each supplier and product name once per workspace so one invoice has one supplier record', async () => {
+  const scope = await workspace(owner, 'Catalog names');
+  const suppliers = route('/suppliers', scope), products = route('/products', scope);
+  const supplier = (name: string, auth = owner) => request('POST', suppliers, auth, { name });
+  const conflict = (response: LightMyRequestResponse, code: string) =>
+    expect(status(response, 409).json()).toMatchObject({ status: 409, code, retryable: false });
+  const { id } = status(await supplier('Café Acme Foods'), 201).json<{ id: string }>();
+  for (const name of ['Café Acme Foods', 'CAFÉ ACME FOODS', '  café   acme foods ', 'Cafe\u0301 Acme Foods',
+    'Café\u00a0Acme\u3000Foods', 'Ｃafé Acme Foods', 'Café Ac\u200bme Foods']) {
+    conflict(await supplier(name), 'duplicate_supplier');
+  }
+  for (const name of ['Cafe Acme Foods', 'Café Acme Foods Ltd', 'Café Acme-Foods', 'කඩේ', 'කඩා', '\ufdfa'.repeat(120)]) {
+    status(await supplier(name), 201);
+  }
+  const listed = status(await request('GET', suppliers, owner), 200).json<{ items: { id: string; name: string }[] }>().items;
+  expect(listed).toHaveLength(7);
+  expect(listed.find(item => item.id === id)?.name).toBe('Café Acme Foods');
+
+  status(await request('POST', products, owner, { name: 'Rice', baseUnit: 'kg' }), 201);
+  for (const baseUnit of ['kg', 'g']) {
+    conflict(await request('POST', products, owner, { name: ' RICE', baseUnit }), 'duplicate_product');
+  }
+  status(await supplier('Rice'), 201);
+  status(await request('POST', route('/suppliers', foreignTenant), foreignOwner, { name: 'Café Acme Foods' }), 201);
+  status(await supplier('Café Acme Foods', foreignOwner), 404);
+
+  const shared = 'Catalog access ' + randomUUID();
+  status(await request('POST', route('/suppliers'), owner, { name: shared }), 201);
+  status(await request('POST', route('/suppliers'), viewer, { name: shared }), 403);
+  const racing = await Promise.all(['Racing', 'racing', 'RACING'].map(name => supplier(name)));
+  expect(racing.map(response => response.statusCode).sort()).toEqual([201, 409, 409]);
+  await expect(fixture.query('INSERT INTO suppliers(tenant_id,name) VALUES($1,$2)', [scope, 'racing'])).rejects.toMatchObject({ code: '23505' });
+  await expect(fixture.query('UPDATE products SET name=$2 WHERE tenant_id=$1 RETURNING id', [scope, 'RICE'])).resolves.toMatchObject({ rowCount: 1 });
+});
+
 it('enforces immutable draft snapshots and removes review access after membership revocation', async () => {
   const email = 'revoked-invoice-reviewer@example.test', subject = randomUUID();
   const member = await bearer(email, subject);

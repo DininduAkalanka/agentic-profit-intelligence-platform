@@ -575,6 +575,10 @@ Suggested operational measurements: extraction quality by field, reconciliation 
 
 T01–T04 cover the local synthetic application. External release requires separate acceptance. Later sequencing is a suggested engineering roadmap, not a commitment or release schedule.
 
+### Supplier and product names
+
+Each supplier and product name can appear once in a workspace, ignoring case, spacing, full-width forms and invisible characters. A repeat returns 409. The database enforces this so that the duplicate-invoice check sees one supplier record. If an existing local database holds repeated names, its migration stops and leaves the data unchanged. Rename the repeats as the database owner, run `prisma migrate resolve --rolled-back 202612110002_unique_catalog_names`, then deploy again.
+
 ### Export approved invoices
 
 With a local owner or admin session, request `GET /api/v1/tenants/{tenantId}/exports/invoices`. The response is a UTF-8 CSV attachment with one row per effective approval and a fixed header. It preserves the stated total and currency from the approved invoice. An open or rejected amendment leaves the earlier approval in the export. Each authorized page issues an audit event.
