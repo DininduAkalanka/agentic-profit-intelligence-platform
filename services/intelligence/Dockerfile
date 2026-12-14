@@ -9,6 +9,15 @@ ENV UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/home/worker/venv PYTHONDON
 WORKDIR /workspace
 USER worker
 
+# The extraction worker. Mock mode only; LangSmith tracing stays off so no run data leaves the machine.
+FROM tools AS worker
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev
+COPY src ./src
+ENV PYTHONPATH=/workspace/src AI_MODE=mock ALLOW_LIVE_AI=false ALLOW_PAID_USAGE=false \
+    LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false
+CMD ["/home/worker/venv/bin/python", "-m", "profitguard.worker"]
+
 FROM tools AS checks
 COPY pyproject.toml uv.lock ./
 RUN uv sync --locked && uv run --locked pyright --version

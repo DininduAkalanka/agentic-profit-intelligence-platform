@@ -2,13 +2,19 @@
 name = "profitguard-intelligence"
 version = "0.1.0"
 requires-python = ">=3.12,<3.13"
-dependencies = ["pydantic==2.14.4"]
+dependencies = [
+    "langgraph==1.2.25",
+    "pydantic==2.14.4",
+]
 
 [dependency-groups]
 dev = ["pytest==9.2.0", "ruff==0.17.6", "pyright==1.1.414"]
 
 [tool.uv]
 package = false
+# Resolve only releases published before this date, so a brand-new upload cannot enter the lock unreviewed.
+# Move it forward deliberately when upgrading, then review the lock diff.
+exclude-newer = "2026-12-02T00:00:00Z"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

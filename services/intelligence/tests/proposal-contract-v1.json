@@ -1,0 +1,1526 @@
+{
+  "valid": [
+    {
+      "supplierId": null,
+      "invoiceNumber": null,
+      "date": null,
+      "currency": null,
+      "freightBasis": null,
+      "headerDiscount": null,
+      "fees": null,
+      "total": null,
+      "lines": []
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable",
+          "mappingId": null
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    {
+      "supplierId": "00000000-0000-4000-8000-000000000001",
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": "00000000-0000-4000-8000-000000000001",
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable",
+          "mappingId": "00000000-0000-4000-8000-000000000001"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "pack",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "1e3",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": 11.5,
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.505",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "-1.00",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "01",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "EUR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-02-30",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "26-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "A\u0000B",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "included",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": "yes",
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ],
+      "confidence": 0.9
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable",
+          "evidence": "p1"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "total": "11.50",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        },
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    },
+    {
+      "supplierId": null,
+      "invoiceNumber": "SYN-100",
+      "date": "2026-11-03",
+      "currency": "LKR",
+      "freightBasis": "excluded",
+      "headerDiscount": "0",
+      "fees": "1.5",
+      "lines": [
+        {
+          "productId": null,
+          "quantity": "2.5",
+          "unit": "kg",
+          "subtotal": "10.00",
+          "lineDiscount": null,
+          "discountEligible": null,
+          "tax": "0.80",
+          "taxTreatment": "recoverable"
+        }
+      ]
+    }
+  ]
+}

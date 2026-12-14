@@ -1,0 +1,191 @@
+import json
+import threading
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from profitguard.extraction import ExtractionRequest, MockProvider
+from profitguard.worker import ApiClient, ApiError, process_one, settings_from_env
+
+WORKER_TOKEN = "w" * 43
+LEASE_TOKEN = "L" * 43
+
+
+class FakeApi:
+    """The API's internal job routes, in memory. Each test sets how it answers."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.job: dict[str, Any] | None = {
+            "jobId": "00000000-0000-4000-8000-000000000009",
+            "leaseVersion": 1,
+            "leaseToken": LEASE_TOKEN,
+            "leaseUntil": "2026-12-14T00:00:00.000Z",
+            "attempt": 1,
+            "mediaType": "application/pdf",
+            "schemaVersion": 1,
+        }
+        self.answers: dict[str, list[tuple[int, Any]]] = {}
+
+    def answer(self, route: str, body: dict[str, Any]) -> tuple[int, Any]:
+        self.calls.append((route, body))
+        queued = self.answers.get(route)
+        if queued:
+            return queued.pop(0)
+        if route == "claim":
+            return 200, {"job": self.job}
+        if route == "source":
+            return 200, b"%PDF-1.7 synthetic"
+        if route == "result":
+            return 200, {"state": "needs_review"}
+        if route == "failure":
+            return 200, {"state": "queued" if body["retryable"] else "failed"}
+        return 200, {"leaseUntil": "2026-12-14T00:02:00.000Z"}
+
+
+@pytest.fixture
+def api() -> Iterator[tuple[FakeApi, ApiClient]]:
+    fake = FakeApi()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            assert self.headers["Authorization"] == "Worker " + WORKER_TOKEN
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            route = self.path.rsplit("/", 1)[-1]
+            status, payload = fake.answer(route, body)
+            if status == 302:
+                self.send_response(302)
+                self.send_header("Location", "http://169.254.169.254/")
+                self.end_headers()
+                return
+            data = (
+                payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+            )
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield (
+            fake,
+            ApiClient(f"http://127.0.0.1:{server.server_address[1]}", WORKER_TOKEN),
+        )
+    finally:
+        server.shutdown()
+
+
+def routes(fake: FakeApi) -> list[str]:
+    return [route for route, _ in fake.calls]
+
+
+def no_sleep(_: float) -> None:
+    pass
+
+
+def test_idle_when_no_job_is_ready(api: tuple[FakeApi, ApiClient]) -> None:
+    fake, client = api
+    fake.job = None
+    assert process_one(client, MockProvider(), sleep=no_sleep) == "idle"
+    assert routes(fake) == ["claim"]
+
+
+def test_reads_the_file_under_its_lease_and_proposes_a_draft(
+    api: tuple[FakeApi, ApiClient], capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake, client = api
+    assert process_one(client, MockProvider(), sleep=no_sleep) == "proposed"
+    assert routes(fake) == ["claim", "source", "result"]
+    result = fake.calls[2][1]
+    assert result["leaseVersion"] == 1 and result["leaseToken"] == LEASE_TOKEN
+    assert result["draft"]["supplierId"] is None and result["draft"]["lines"] == []
+    printed = capsys.readouterr().out
+    assert LEASE_TOKEN not in printed and WORKER_TOKEN not in printed
+
+
+def test_retries_a_lost_response_with_the_same_operation(
+    api: tuple[FakeApi, ApiClient],
+) -> None:
+    fake, client = api
+    fake.answers["result"] = [(503, {"code": "database_unavailable"})]
+    assert process_one(client, MockProvider(), sleep=no_sleep) == "proposed"
+    results = [body for route, body in fake.calls if route == "result"]
+    assert len(results) == 2 and results[0]["operationId"] == results[1]["operationId"]
+
+
+def test_gives_up_a_job_whose_lease_was_lost(api: tuple[FakeApi, ApiClient]) -> None:
+    fake, client = api
+    fake.answers["result"] = [(409, {"code": "lease_lost"})]
+    assert process_one(client, MockProvider(), sleep=no_sleep) == "lost"
+    fake.answers["source"] = [(409, {"code": "lease_lost"})]
+    assert process_one(client, MockProvider(), sleep=no_sleep) == "lost"
+
+
+def test_renews_the_lease_while_it_works(api: tuple[FakeApi, ApiClient]) -> None:
+    fake, client = api
+    release = threading.Event()
+
+    class Slow:
+        def extract(self, request: ExtractionRequest, repair: str | None) -> str:
+            release.wait(0.3)
+            return MockProvider().extract(request, repair)
+
+    assert (
+        process_one(client, Slow(), heartbeat_seconds=0.05, sleep=no_sleep)
+        == "proposed"
+    )
+    assert "heartbeat" in routes(fake)
+
+
+def test_a_provider_fault_is_a_retryable_failure(
+    api: tuple[FakeApi, ApiClient],
+) -> None:
+    fake, client = api
+
+    class Broken:
+        def extract(self, request: ExtractionRequest, repair: str | None) -> str:
+            raise RuntimeError("provider down")
+
+    assert process_one(client, Broken(), sleep=no_sleep) == "queued"
+    assert fake.calls[-1] == (
+        "failure",
+        {**fake.calls[-1][1], "error": "extraction_failed", "retryable": True},
+    )
+
+
+def test_does_not_follow_a_redirect(api: tuple[FakeApi, ApiClient]) -> None:
+    fake, client = api
+    fake.answers["claim"] = [(302, None)]
+    with pytest.raises(ApiError) as raised:
+        client.claim()
+    assert raised.value.status == 302
+
+
+def test_refuses_live_paid_or_traced_settings(tmp_path: Path) -> None:
+    token = tmp_path / "worker-token"
+    token.write_text(WORKER_TOKEN, encoding="utf-8")
+    assert settings_from_env({"WORKER_TOKEN_FILE": str(token)}) == (
+        "http://api:3001",
+        WORKER_TOKEN,
+    )
+    for unsafe in (
+        {"AI_MODE": "live"},
+        {"ALLOW_PAID_USAGE": "true"},
+        {"LANGSMITH_TRACING": "true"},
+        {"LANGCHAIN_TRACING_V2": "1"},
+    ):
+        with pytest.raises(ValueError):
+            settings_from_env({"WORKER_TOKEN_FILE": str(token), **unsafe})
+    with pytest.raises(ValueError):
+        settings_from_env({})
+    with pytest.raises(ValueError):
+        ApiClient("http://api:3001/other", WORKER_TOKEN)
