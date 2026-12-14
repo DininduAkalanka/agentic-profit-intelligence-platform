@@ -77,7 +77,8 @@ The platform focuses on purchase-cost intelligence and decision support. It is n
 | Approved invoice CSV export | T05 local owner/admin API, with audit and cursor pagination |
 | Invoice file upload (PDF, PNG, JPEG) | T05 local private storage for synthetic files; files wait for a virus scan and are not read |
 | Durable extraction jobs and internal worker API | T08 leases, fencing, retries and replay; closed until a virus scanner marks files clean |
-| Worker, OCR and extraction | Planned (T08 worker, T09 OCR) |
+| Extraction worker (LangGraph, offline mock) | T08 — Python worker in Compose; reads only through the API and proposes drafts for review |
+| OCR and live model extraction | Planned (T09 OCR, T10 live model after approval) |
 | Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
 | Margin dashboards, anomaly monitoring and procurement recommendations | Product direction; requires additional implementation and data |
 
@@ -136,7 +137,7 @@ flowchart TB
     A -.->|Shared definitions| C
 ```
 
-The base stack does not require PostgreSQL or the Python container. The overlay enables tenant persistence; the Python mock is run separately and is not a live API dependency.
+The base stack does not require PostgreSQL or the Python container. The overlay enables tenant persistence and starts the extraction worker. The worker shares a private network with the API only, so it cannot reach the database, the web app or the internet.
 
 ### Frontend architecture
 
@@ -182,7 +183,7 @@ This is a responsibility-level view, not a claim about every internal class. Kee
 
 ## Agentic intelligence architecture
 
-**Target design — not currently implemented.** The existing Python component is a deterministic synthetic fixture, not an agent, OCR engine or LLM-powered service. A live model provider, vector database, agent framework and queue have not been established by the reviewed files. The following architecture is a recommendation for future implementation, not a description of deployed services.
+**Mostly target design.** Implemented today: a Python worker whose bounded LangGraph loop asks an offline mock provider for a draft, validates it and allows one repair. The mock proposes no values, and there is no OCR or live model yet. A live model provider, vector database, agent framework and queue have not been established by the reviewed files. The following architecture is a recommendation for future implementation, not a description of deployed services.
 
 Prefer a bounded, stateful workflow over an unconstrained group of conversational agents. Start with one orchestrator and specialized capabilities; introduce independently deployed agents only when workload, ownership or evaluation results justify the complexity.
 
@@ -322,7 +323,7 @@ Versions below are drawn from repository manifests, not recommendations to insta
 | API | NestJS 12.6.3, Fastify 5.12.8 | HTTP application and transport |
 | Validation and identity | Zod 4.6.7, jose 6.2.19 | Runtime validation and token handling |
 | Persistence | PostgreSQL, Prisma 7.10.1, adapter-pg | Relational data and migrations |
-| Intelligence scaffold | Python 3.12, Pydantic 2.14.4, uv | Strict offline fixture and future intelligence boundary |
+| Extraction worker | Python 3.12, Pydantic 2.14.4, LangGraph 1.2.25, uv | Offline mock extraction under the API's job leases; dependency releases capped by date in `uv.lock` |
 | Contracts | OpenAPI, JSON Schema validation, shared TypeScript definitions | Versioned interfaces and cross-language compatibility |
 | Infrastructure | Docker, Docker Compose, NGINX | Reproducible local runtime and ingress |
 | Quality | ESLint, TypeScript, Vitest, Playwright, pytest, Ruff, Pyright | Static, unit, integration and browser checks |
@@ -616,6 +617,8 @@ Each upload has a job that reads the file and proposes a draft. A worker talks t
 - **Propose:** the result becomes the next draft revision, which a person must still check and approve. Supplier, product and pack links stay empty for deterministic matching and the reviewer. If someone typed into the draft first, the proposal is dropped and their work stands.
 - **Fail:** a temporary failure is retried once after a delay. After two attempts the job stops and the invoice can be typed in.
 - **Retry safely:** repeating a result with the same operation ID returns the first outcome.
+
+The worker runs in Docker Compose. It claims a job, reads the file under the lease, and runs a LangGraph loop of at most two model calls within 60 seconds: one answer and one repair. The repair hint names only the wrong fields, never their values. The provider is an offline mock that proposes no values, so a person types the invoice in. The worker refuses live or paid AI settings and LangSmith tracing, and it never logs its secret or lease tokens.
 
 **A job runs only after its file is scanned clean, and there is no scanner yet.** So no job runs in the app today. The tests stand in for a scanner with synthetic files.
 

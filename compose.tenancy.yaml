@@ -51,11 +51,35 @@ services:
       AUTH_PUBLIC_JWKS_FILE: /run/secrets/public-jwks
       # Uploaded invoice files, for synthetic test files only until a virus scanner is chosen.
       SOURCE_STORAGE_DIR: /var/lib/profitguard/sources
-    secrets: [runtime-url, public-jwks]
+      WORKER_TOKEN_FILE: /run/secrets/worker-token
+    secrets: [runtime-url, public-jwks, worker-token]
+    networks: [local, jobs]
     volumes:
       - source-files:/var/lib/profitguard/sources
     depends_on:
       migrate: {condition: service_completed_successfully}
+  # The extraction worker, in offline mock mode. It reaches only the API on the internal network, never the
+  # database or the file store. Jobs wait for a virus scan, and no scanner exists yet, so it stays idle.
+  worker:
+    build:
+      context: ./services/intelligence
+      target: worker
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    # Its own network with the API only: the worker cannot reach the database, the web app or the internet.
+    networks: [jobs]
+    environment:
+      WORKER_TOKEN_FILE: /run/secrets/worker-token
+      WORKER_API_URL: http://api:3001
+    secrets: [worker-token]
+    depends_on:
+      api: {condition: service_healthy}
+networks:
+  jobs:
+    internal: true
 volumes:
   tenant-data:
   source-files:
@@ -66,3 +90,4 @@ secrets:
   owner-url: {file: ./.tools/t03-local/owner-url}
   runtime-url: {file: ./.tools/t03-local/runtime-url}
   public-jwks: {file: ./.tools/t03-local/public-jwks}
+  worker-token: {file: ./.tools/t03-local/worker-token}

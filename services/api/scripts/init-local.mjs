@@ -31,6 +31,8 @@ function secret(name) {
   return value;
 }
 secret('bootstrap-password');
+// The extraction worker's own secret, shared only by the API and the worker container.
+secret('worker-token');
 for (const [role,name] of [['profitguard_owner','owner'],['profitguard_app','runtime']]) {
   save(name + '-url','postgresql://' + role + ':' + secret(name + '-password') + '@database:5432/profitguard');
 }

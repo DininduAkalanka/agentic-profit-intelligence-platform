@@ -15,12 +15,17 @@ class MockInvoice(BaseModel):
     due_date: None
 
 
-def run_mock(settings: Mapping[str, str]) -> MockInvoice:
+def check_settings(settings: Mapping[str, str]) -> None:
+    """Refuse anything but offline mock mode: no live model and no paid usage."""
     if settings.get("AI_MODE", "mock") != "mock":
         raise ValueError("Only mock mode is supported")
     for flag in ("ALLOW_LIVE_AI", "ALLOW_PAID_USAGE"):
         if settings.get(flag, "false") != "false":
             raise ValueError(f"{flag} must be false")
+
+
+def run_mock(settings: Mapping[str, str]) -> MockInvoice:
+    check_settings(settings)
     return MockInvoice(source="synthetic", invoice_number="INV-001", due_date=None)
 
 
