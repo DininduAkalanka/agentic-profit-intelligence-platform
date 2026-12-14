@@ -75,7 +75,8 @@ The platform focuses on purchase-cost intelligence and decision support. It is n
 | Supplier, product, unit mapping and invoice revision entities | Defined in Prisma schema; schema presence does not imply a complete CRUD API |
 | Manual invoice entry, approval, rejection and amendments | T04 local browser and API workflow |
 | Approved invoice CSV export | T05 local owner/admin API, with audit and cursor pagination |
-| Document upload, OCR and extraction | Planned |
+| Invoice file upload (PDF, PNG, JPEG) | T05 local private storage for synthetic files; files wait for a virus scan and are not read |
+| OCR and extraction | Planned (T08, T09) |
 | Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
 | Margin dashboards, anomaly monitoring and procurement recommendations | Product direction; requires additional implementation and data |
 
@@ -387,7 +388,7 @@ The authoritative machine-readable contract is [`packages/contracts/v1/openapi.j
 | GET | `/tenants/{tenantId}/unit-mappings` | List current pack sizes | Implemented |
 | POST | `/tenants/{tenantId}/documents/{id}/distinct` | Mark a possible duplicate as a different invoice | Implemented |
 | POST | `/tenants/{tenantId}/unit-mappings` | Add or correct a pack size | Implemented |
-| POST | `/tenants/{tenantId}/documents` | Create manual review draft | Implemented for synthetic local review |
+| POST | `/tenants/{tenantId}/documents` | Create a manual draft, import a CSV file, or upload a PDF, PNG or JPEG invoice file (202, waits for a virus scan) | Implemented for synthetic local review |
 | GET | `/tenants/{tenantId}/exports/invoices` | Download a page of approved invoices | Implemented for local owners and admins |
 
 Authenticated operations use bearer tokens. Read operations with pagination and error responses are defined by OpenAPI. Draft creation and review decisions use an `Idempotency-Key`. Editing requires the expected revision. The versioned OpenAPI document lists the decision and amendment routes. `/health` is liveness only. `/health/ready` also checks the database, so it returns 503 in the base demo, which has none. Neither covers AI dependencies.
@@ -481,6 +482,7 @@ The fixture returns a synthetic invoice identifier and a null due date. It rejec
 | `DATABASE_URL_FILE` | Runtime DB connection supplied via local Compose secret |
 | `MIGRATION_DATABASE_URL_FILE` | Separate migration credential file |
 | `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_PUBLIC_JWKS_FILE` | Local identity verification configuration |
+| `SOURCE_STORAGE_DIR` | Absolute path of the private folder for uploaded invoice files. Unset, the API refuses files with 503 |
 | `AI_MODE=mock` | Only supported Python fixture mode |
 | `ALLOW_LIVE_AI=false`, `ALLOW_PAID_USAGE=false` | Preserve offline mock-only behavior |
 
@@ -544,6 +546,7 @@ Before live inference or production deployment, require authorization-negative t
 - Tenant-aware keys protect relational boundaries; membership and invitation operations use verified identity, with membership changes documented as transactionally audited. Removing or demoting an inviter cancels their pending invitations in the same transaction.
 - Invitation acceptance is constrained to the verified recipient email; token hashes and expiration are part of the model.
 - Python mock mode explicitly rejects live or paid inference settings.
+- Uploaded invoice files are checked for their real type, size and risky PDF features, then kept in a volume that only the API user can read. Nothing serves, opens or parses them, and no virus scanner is set up yet.
 
 These controls are local engineering foundations, not a certification or an independently verified production security assessment.
 
@@ -595,6 +598,14 @@ Each supplier and product name can appear once in a workspace, ignoring case, sp
 A reviewer can import invoices with "Import from CSV" on the invoice screen. Start from the downloadable template: the column names must match it, in any order. Rows that share an `invoice_ref` become one draft. Leave unknown values blank. Use dates such as `2026-11-01`, plain amounts such as `1250.50`, and the names of suppliers, products and pack sizes already in the workspace.
 
 A file can hold up to 2 MiB and 2,000 rows. One error rejects the whole file, and the screen lists the rows to correct. A file that was imported before needs a second confirmation. Every imported invoice is a draft that still needs approval. The API reads the file without keeping it and records its SHA-256 in the audit log.
+
+### Upload invoice files
+
+A reviewer can upload a PDF, PNG or JPEG of up to 10 MiB with "Upload an invoice file". **Use test invoices only:** virus scanning is not set up yet.
+
+The API checks that the content matches the declared type. It refuses empty or damaged files, images over 40 million pixels, and PDFs that are encrypted or contain scripts, attachments or forms. It cannot see inside compressed PDF streams or count pages, so this check does not make a file safe to open. A file that passes is kept privately with a random name, and its SHA-256 goes in the audit log. The upload creates an empty draft and an extraction job. Both wait for a virus scan, so you can type the invoice in meanwhile. Retrying with the same key returns the first upload.
+
+Files cannot be deleted yet. If the API stops between storing a file and recording it, the file stays on disk with no record, and nothing reads it.
 
 ### Pack sizes
 

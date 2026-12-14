@@ -48,7 +48,12 @@ export type Summary = {
   state: 'needs_review' | 'approved' | 'rejected';
   approvedRevision: number | null;
   invoiceNumber: string | null;
+  source?: Source | null;
 };
+
+export type SourceType = 'application/pdf' | 'image/png' | 'image/jpeg';
+// An uploaded file. It waits for a virus scan, and nothing reads it before then.
+export type Source = { mediaType: SourceType; bytes: number; sha256: string; scan: 'pending'; jobId: string; job: 'awaiting_scan' };
 
 export type Duplicate = {
   documentId: string; revision: number; invoiceNumber: string; date: string; currency: Currency; total: string; lines: number;
@@ -94,20 +99,23 @@ export function message(error: unknown) {
       if (error.code === 'alert_changed') return 'This alert has changed. The list now shows its latest state.';
       return 'The request conflicts with a saved change. Reload the latest revision before editing again.';
     case 413: return 'The draft or file exceeds the allowed size.';
-    case 400: case 415: case 422: return validationMessages[error.code ?? ''] ?? 'Review the saved fields and totals before trying again.';
+    case 503: if (error.code === 'source_storage_unavailable') return 'File uploads are not available on this server. Type the invoice in instead.';
+      return 'The invoice API is temporarily unavailable. Retry the same action.';
+    case 400: case 415: case 422: return validationMessages[error.code ?? ''] ?? fileMessages[error.code ?? ''] ?? 'Review the saved fields and totals before trying again.';
     case 429: return 'The local API is busy. Wait a moment and retry.';
     case 500: return 'The server could not complete this action, and retrying will not help. Reload the latest revision.';
     default: return 'The invoice API is temporarily unavailable. Retry the same action.';
   }
 }
 
-export async function api<T>(token: string, path: string, options: { method?: string; body?: unknown; key?: string; file?: File } = {}): Promise<T> {
+export async function api<T>(token: string, path: string,
+  options: { method?: string; body?: unknown; key?: string; file?: File; fileType?: string } = {}): Promise<T> {
   const response = await fetch('/api/v1' + path, {
     method: options.method ?? 'GET',
     headers: {
       Authorization: 'Bearer ' + token,
       Accept: 'application/json',
-      ...(options.file ? { 'Content-Type': 'text/csv' } : options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(options.file ? { 'Content-Type': options.fileType ?? 'text/csv' } : options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(options.key ? { 'Idempotency-Key': options.key } : {}),
     },
     body: options.file ?? (options.body === undefined ? null : JSON.stringify(options.body)),
@@ -162,4 +170,14 @@ export const validationMessages: Record<string, string> = {
   unexpected_pack_mapping: 'A line uses a pack size with a direct unit. Choose the unit again.',
   duplicate_line_id: 'Two lines conflict. Remove one, add it again and save.',
   invalid_request: 'A field is not in the accepted format. Check the numbers, date and text.',
+};
+
+// Why the API refused an invoice file.
+export const fileMessages: Record<string, string> = {
+  empty_file: 'The file is empty. Choose the invoice file again.',
+  file_type_mismatch: 'The file content is not a PDF, PNG or JPEG. Choose the original file.',
+  unsafe_pdf: 'This PDF is encrypted or contains scripts, attachments or forms. Print it to a new PDF or upload a photo instead.',
+  damaged_file: 'The file is incomplete or damaged. Choose the original file.',
+  image_too_large: 'The image has more than 40 million pixels. Upload a smaller photo.',
+  unsupported_media_type: 'Choose a PDF, PNG or JPEG file.',
 };

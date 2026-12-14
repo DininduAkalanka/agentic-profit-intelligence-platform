@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { reviewReasonSchema } from '../../packages/contracts/src/schemas.ts';
-import { ApiFailure, message, statusLabel, validationMessages } from '../../apps/web/app/invoices/api';
+import { ApiFailure, fileMessages, message, statusLabel, validationMessages } from '../../apps/web/app/invoices/api';
+import type { InspectionCode } from '../../services/api/src/sources/inspect';
 
 // Reasons produced only when two approved invoices are compared. The review screen never shows them.
 const comparisonOnly = ['baseline_not_earlier', 'different_basis', 'different_currency', 'different_party', 'invalid_threshold',
@@ -10,6 +11,13 @@ it('explains every reason that can block an invoice and lists no unknown reason'
   const server = ['incomplete_draft', 'supplier_unavailable', 'product_unavailable', 'mapping_unavailable', 'approved_supplier_locked', 'invalid_request'];
   const blocking = reviewReasonSchema.options.filter(reason => !comparisonOnly.includes(reason));
   expect(Object.keys(validationMessages).sort()).toEqual([...blocking, ...server].sort());
+});
+
+it('explains every reason an invoice file is refused', () => {
+  const codes: Record<InspectionCode, true> = { empty_file: true, file_type_mismatch: true, unsafe_pdf: true, damaged_file: true, image_too_large: true };
+  expect(Object.keys(fileMessages).sort()).toEqual([...Object.keys(codes), 'unsupported_media_type'].sort());
+  for (const code of Object.keys(fileMessages)) expect(message(new ApiFailure(422, code))).toBe(fileMessages[code]);
+  expect(message(new ApiFailure(503, 'source_storage_unavailable'))).toMatch(/not available on this server/);
 });
 
 it('does not tell the user to retry a request that was wrong', () => {

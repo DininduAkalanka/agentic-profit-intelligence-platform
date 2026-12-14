@@ -7,9 +7,11 @@ import { DuplicateNotice } from './duplicate-notice';
 import { Overview, type Dashboard } from './overview';
 import { PriceAlerts, type Alert, type AlertDecision, type AlertStatus } from './price-alerts';
 import { PriceHistory, type Price } from './price-history';
+import { SourceUpload } from './source-upload';
+import { sourceLabel } from './source-format';
 import {
   ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
-  type BaseUnit, type Currency, type Draft, type Duplicate, type Invoice, type Pack, type PackInput, type Page, type Product, type Summary, type Supplier, type Workspace,
+  type BaseUnit, type Currency, type Draft, type Duplicate, type Invoice, type SourceType, type Pack, type PackInput, type Page, type Product, type Summary, type Supplier, type Workspace,
 } from './api';
 
 type Catalog = { suppliers: Page<Supplier>; products: Page<Product> };
@@ -133,6 +135,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
   const running = useRef(false);
   const createKey = useRef<{ tenantId: string; key: string } | null>(null);
   const importKey = useRef<{ request: string; key: string } | null>(null);
+  const uploadKey = useRef<{ request: string; key: string } | null>(null);
   const reviewKey = useRef<{ request: string; key: string } | null>(null);
   const [connected, setConnected] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -227,7 +230,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     setEditEpoch(value => value + 1);
     const summary = {
       documentId: record.documentId, revision: record.revision, state: record.state,
-      approvedRevision: record.approvedRevision, invoiceNumber: record.invoiceNumber,
+      approvedRevision: record.approvedRevision, invoiceNumber: record.invoiceNumber, source: record.source ?? null,
     };
     setDocuments(previous => ({
       ...previous,
@@ -311,6 +314,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     createKey.current = null;
     reviewKey.current = null;
     importKey.current = null;
+    uploadKey.current = null;
     setConnected(false);
     setWorkspaces(emptyPage);
     setWorkspace(null);
@@ -397,6 +401,24 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       else setError(message(caught));
     });
     return outcome;
+  }
+
+  async function uploadSource(file: File, type: SourceType) {
+    if (!workspace) return false;
+    const path = tenantPath(workspace.id) + '/documents';
+    // The same file retried after a failure keeps its key, so the API returns the first upload instead of a second one.
+    const request = JSON.stringify([path, type, file.name, file.size, file.lastModified]);
+    return run(async () => {
+      if (uploadKey.current?.request !== request) uploadKey.current = { request, key: crypto.randomUUID() };
+      const received = await api<{ documentId: string }>(token.current, path, {
+        method: 'POST', file, fileType: type, key: uploadKey.current.key,
+      });
+      uploadKey.current = null;
+      void refreshOverview();
+      setDocuments(await api<Page<Summary>>(token.current, path));
+      saveRecord(await api<Invoice>(token.current, documentPath(workspace.id, received.documentId) + '/draft'));
+      setNotice('File received and kept privately. It waits for a virus scan before it can be read. You can type the invoice in now.');
+    });
   }
 
   async function refreshAlerts(status: AlertStatus, cursor: string | null = null) {
@@ -620,7 +642,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                       <li key={item.documentId}>
                         <button type="button" className="invoice-queue-item" disabled={inhibited}
                           aria-current={invoice?.documentId === item.documentId || undefined} onClick={() => void openRecord(item.documentId)}>
-                          <span>{item.invoiceNumber ?? 'Manual draft'}</span>
+                          <span>{item.invoiceNumber ?? (item.source ? 'Uploaded file' : 'Manual draft')}</span>
                           <small>{statusLabel(item)} · Revision {item.state === 'rejected' && item.approvedRevision !== null ? item.approvedRevision : item.revision}</small>
                         </button>
                       </li>
@@ -634,6 +656,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                     })}>More invoices</button>}
                 </section>
                 <CsvImport key={'import-' + workspace.id} disabled={busy} submit={importCsv} />
+                {canReview && <SourceUpload key={'upload-' + workspace.id} disabled={busy} submit={uploadSource} />}
                 {(canReview || catalog.suppliers.nextCursor || catalog.products.nextCursor) && (
                   <details className="invoice-card invoice-catalog" key={workspace.id}>
                     <summary>Suppliers and products</summary>
@@ -674,6 +697,10 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                       <button type="button" className="invoice-button" disabled={busy} onClick={() => setShowRejected(value => !value)}>
                         {showRejected ? 'Show approved invoice' : 'Show rejected amendment'}</button>
                     </div>}
+                    {invoice.source && <section className="invoice-card invoice-source" aria-label="Source file">
+                      <p><strong>Source file:</strong> {sourceLabel(invoice.source)}. Waiting for a virus scan, so it cannot be opened or read yet.</p>
+                      <p className="invoice-muted">Fingerprint (SHA-256) <code>{invoice.source.sha256.slice(0, 12)}…</code></p>
+                    </section>}
                     {duplicates.length > 0 && <DuplicateNotice invoice={invoice} duplicates={duplicates} disabled={inhibited || stale}
                       onOpen={openRecord} onDistinct={duplicate => { setDistinctFrom(duplicate); beginReview('distinct'); }} />}
                     <DraftEditor invoice={shown!} key={`${invoice.documentId}:${editEpoch}:${showRejected}`} suppliers={catalog.suppliers.items}

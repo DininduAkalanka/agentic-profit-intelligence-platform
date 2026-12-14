@@ -5,9 +5,10 @@ import type { ManualDocument, Prisma } from '../generated/prisma/client.js';
 import { failure } from '../tenancy/access.js';
 import { duplicateRule, findDuplicates, normalizedNumber } from './duplicates.js';
 import { evaluateDraft } from './finance.js';
+import { sourcesOf } from '../sources/summary.js';
 
 type Tx = Prisma.TransactionClient;
-type Operation = 'create' | 'approve' | 'reject' | 'amend' | 'import' | 'distinct';
+type Operation = 'create' | 'approve' | 'reject' | 'amend' | 'import' | 'distinct' | 'upload';
 type Receipt = { operation: Operation; key: string; documentId?: string; input: object };
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -44,7 +45,7 @@ export async function once<T extends object>(tx: Tx, tenantId: string, receipt: 
   return { value, replay: false };
 }
 
-function audit(tx: Tx, documentId: string, action: string, revision: number, reason?: string) {
+export function audit(tx: Tx, documentId: string, action: string, revision: number, reason?: string) {
   return tx.$executeRaw`SELECT guard.record_manual_event(${documentId}::uuid,${action},${revision}::int,${reason ?? null}::text)`;
 }
 
@@ -74,7 +75,8 @@ async function record(tx: Tx, doc: ManualDocument): Promise<ManualRecord> {
     ? (await readDraft(tx, doc, doc.approvedRevision)).draft : null;
   const shown = doc.state === 'rejected' && approvedDraft ? { invoiceNumber: approvedDraft.invoiceNumber } : {};
   const duplicates = doc.state === 'needs_review' ? await findDuplicates(tx, doc.tenantId, doc.id, doc.revision, draft) : [];
-  return { ...publicState(doc), ...shown, draft, approvedDraft, validation: { reason, difference }, duplicates };
+  const source = (await sourcesOf(tx, doc.tenantId, [doc.id])).get(doc.id) ?? null;
+  return { ...publicState(doc), ...shown, source, draft, approvedDraft, validation: { reason, difference }, duplicates };
 }
 
 function expectOpen(doc: ManualDocument, revision: number) {
@@ -94,7 +96,9 @@ export async function listDocuments(tx: Tx, tenantId: string, after?: string) {
     ? [{ documentId: doc.id, revision: doc.approvedRevision }] : []);
   const approvals = effective.length ? await tx.manualDraft.findMany({ where: { tenantId, OR: effective } }) : [];
   const numbers = new Map(approvals.map(row => [row.documentId, draftInput.parse(row.payload).invoiceNumber]));
-  const items = page.map(doc => ({ ...publicState(doc), invoiceNumber: numbers.get(doc.id) ?? doc.invoiceNumber }));
+  const sources = await sourcesOf(tx, tenantId, page.map(doc => doc.id));
+  const items = page.map(doc => ({ ...publicState(doc), invoiceNumber: numbers.get(doc.id) ?? doc.invoiceNumber,
+    source: sources.get(doc.id) ?? null }));
   return { items, nextCursor: documents.length > 100 ? documents[99]!.id : null };
 }
 
@@ -157,7 +161,8 @@ async function approve(tx: Tx, doc: ManualDocument, approvedBy: string, reason: 
   const approved = await tx.manualDocument.update({ where: { id: doc.id },
     data: { state: 'approved', approvedRevision: doc.revision, approvedKey: key } });
   await audit(tx, doc.id, 'manual_approved', doc.revision, reason);
-  return { ...publicState(approved), draft, approvedDraft: null, validation: { reason: null, difference: result.difference }, duplicates: [] };
+  const source = (await sourcesOf(tx, tenantId, [doc.id])).get(doc.id) ?? null;
+  return { ...publicState(approved), source, draft, approvedDraft: null, validation: { reason: null, difference: result.difference }, duplicates: [] };
 }
 
 export async function markDistinct(tx: Tx, tenantId: string, id: string, key: string,
