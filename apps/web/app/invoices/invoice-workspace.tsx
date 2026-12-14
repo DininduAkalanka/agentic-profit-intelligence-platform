@@ -8,7 +8,7 @@ import { Overview, type Dashboard } from './overview';
 import { PriceAlerts, type Alert, type AlertDecision, type AlertStatus } from './price-alerts';
 import { PriceHistory, type Price } from './price-history';
 import { SourceUpload } from './source-upload';
-import { sourceLabel } from './source-format';
+import { jobLabel, sourceLabel } from './source-format';
 import {
   ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
   type BaseUnit, type Currency, type Draft, type Duplicate, type Invoice, type SourceType, type Pack, type PackInput, type Page, type Product, type Summary, type Supplier, type Workspace,
@@ -698,7 +698,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                         {showRejected ? 'Show approved invoice' : 'Show rejected amendment'}</button>
                     </div>}
                     {invoice.source && <section className="invoice-card invoice-source" aria-label="Source file">
-                      <p><strong>Source file:</strong> {sourceLabel(invoice.source)}. Waiting for a virus scan, so it cannot be opened or read yet.</p>
+                      <p><strong>Source file:</strong> {sourceLabel(invoice.source)}. {jobLabel(invoice.source)}</p>
                       <p className="invoice-muted">Fingerprint (SHA-256) <code>{invoice.source.sha256.slice(0, 12)}…</code></p>
                     </section>}
                     {duplicates.length > 0 && <DuplicateNotice invoice={invoice} duplicates={duplicates} disabled={inhibited || stale}

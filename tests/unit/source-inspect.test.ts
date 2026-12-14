@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inspectSource } from '../../services/api/src/sources/inspect';
-import { sourceTypeOf } from '../../apps/web/app/invoices/source-format';
+import { jobLabel, sourceTypeOf } from '../../apps/web/app/invoices/source-format';
 import { jpeg, pdf, png } from '../fixtures/source-files';
 
 describe('invoice file check', () => {
@@ -55,5 +55,16 @@ describe('browser file type', () => {
     expect(sourceTypeOf(file('scan.JPG', ''))).toBe('image/jpeg');
     expect(sourceTypeOf(file('a.png', 'text/html'))).toBeNull();
     expect(sourceTypeOf(file('a.csv', ''))).toBeNull();
+  });
+});
+
+describe('job progress', () => {
+  it('explains every job state without suggesting the proposal is final', () => {
+    const states = ['awaiting_scan', 'queued', 'extracting', 'needs_review', 'failed'] as const;
+    const source = { mediaType: 'application/pdf' as const, bytes: 1, sha256: '0'.repeat(64), scan: 'clean' as const, jobId: 'j' };
+    const labels = states.map(job => jobLabel({ ...source, job }));
+    expect(new Set(labels).size).toBe(states.length);
+    expect(jobLabel({ ...source, job: 'needs_review' })).toMatch(/Check every proposed value/);
+    expect(jobLabel({ ...source, job: 'failed' })).toMatch(/Type the invoice in/);
   });
 });

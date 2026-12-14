@@ -2284,6 +2284,527 @@
         }
       }
     },
+    "/api/v1/internal/jobs/claim": {
+      "post": {
+        "operationId": "claimJob",
+        "description": "Lease the next job whose file was scanned clean, or return null.",
+        "tags": [
+          "internal"
+        ],
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "workerAuth": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Worker secret required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Worker routes not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lease lost, or operation ID reused with another payload",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/internal/jobs/{id}/heartbeat": {
+      "post": {
+        "operationId": "renewJobLease",
+        "description": "Extend a current lease.",
+        "tags": [
+          "internal"
+        ],
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "workerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaseRenewal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Worker secret required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Worker routes not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lease lost, or operation ID reused with another payload",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/internal/jobs/{id}/source": {
+      "post": {
+        "operationId": "readJobSource",
+        "description": "Read the leased job's file.",
+        "tags": [
+          "internal"
+        ],
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "workerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaseInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The file bytes",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "contentMediaType": "application/octet-stream"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Worker secret required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Worker routes not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lease lost, or operation ID reused with another payload",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/internal/jobs/{id}/result": {
+      "post": {
+        "operationId": "completeJob",
+        "description": "Record a proposed draft for review. Catalog links must be null.",
+        "tags": [
+          "internal"
+        ],
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "workerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobResult"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOutcome"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Worker secret required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Worker routes not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lease lost, or operation ID reused with another payload",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/internal/jobs/{id}/failure": {
+      "post": {
+        "operationId": "failJob",
+        "description": "Record a failure; a retryable one is queued again while an attempt remains.",
+        "tags": [
+          "internal"
+        ],
+        "x-implementation-status": "implemented",
+        "security": [
+          {
+            "workerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobFailure"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOutcome"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Worker secret required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Worker routes not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Lease lost, or operation ID reused with another payload",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected fault. Retrying will not help",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenantId}/documents/{id}/draft": {
       "get": {
         "operationId": "readManualDraft",
@@ -3815,6 +4336,12 @@
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer"
+      },
+      "workerAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "Worker <secret>. Internal network only."
       }
     },
     "schemas": {
@@ -4707,7 +5234,10 @@
                   },
                   "scan": {
                     "type": "string",
-                    "const": "pending"
+                    "enum": [
+                      "pending",
+                      "clean"
+                    ]
                   },
                   "jobId": {
                     "type": "string",
@@ -4716,7 +5246,33 @@
                   },
                   "job": {
                     "type": "string",
-                    "const": "awaiting_scan"
+                    "enum": [
+                      "awaiting_scan",
+                      "queued",
+                      "extracting",
+                      "needs_review",
+                      "failed"
+                    ]
+                  },
+                  "jobError": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "extraction_failed",
+                          "timeout",
+                          "malformed_result",
+                          "lease_expired",
+                          "document_changed",
+                          "source_unavailable",
+                          "unsupported_document"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -4725,7 +5281,8 @@
                   "sha256",
                   "scan",
                   "jobId",
-                  "job"
+                  "job",
+                  "jobError"
                 ],
                 "additionalProperties": false
               },
@@ -5523,7 +6080,10 @@
                         },
                         "scan": {
                           "type": "string",
-                          "const": "pending"
+                          "enum": [
+                            "pending",
+                            "clean"
+                          ]
                         },
                         "jobId": {
                           "type": "string",
@@ -5532,7 +6092,33 @@
                         },
                         "job": {
                           "type": "string",
-                          "const": "awaiting_scan"
+                          "enum": [
+                            "awaiting_scan",
+                            "queued",
+                            "extracting",
+                            "needs_review",
+                            "failed"
+                          ]
+                        },
+                        "jobError": {
+                          "default": null,
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "extraction_failed",
+                                "timeout",
+                                "malformed_result",
+                                "lease_expired",
+                                "document_changed",
+                                "source_unavailable",
+                                "unsupported_document"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -5541,7 +6127,8 @@
                         "sha256",
                         "scan",
                         "jobId",
-                        "job"
+                        "job",
+                        "jobError"
                       ],
                       "additionalProperties": false
                     },
@@ -6977,7 +7564,10 @@
           },
           "scan": {
             "type": "string",
-            "const": "pending"
+            "enum": [
+              "pending",
+              "clean"
+            ]
           },
           "jobId": {
             "type": "string",
@@ -6986,7 +7576,33 @@
           },
           "job": {
             "type": "string",
-            "const": "awaiting_scan"
+            "enum": [
+              "awaiting_scan",
+              "queued",
+              "extracting",
+              "needs_review",
+              "failed"
+            ]
+          },
+          "jobError": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "extraction_failed",
+                  "timeout",
+                  "malformed_result",
+                  "lease_expired",
+                  "document_changed",
+                  "source_unavailable",
+                  "unsupported_document"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6995,7 +7611,8 @@
           "sha256",
           "scan",
           "jobId",
-          "job"
+          "job",
+          "jobError"
         ],
         "additionalProperties": false
       },
@@ -7038,7 +7655,10 @@
               },
               "scan": {
                 "type": "string",
-                "const": "pending"
+                "enum": [
+                  "pending",
+                  "clean"
+                ]
               },
               "jobId": {
                 "type": "string",
@@ -7047,7 +7667,33 @@
               },
               "job": {
                 "type": "string",
-                "const": "awaiting_scan"
+                "enum": [
+                  "awaiting_scan",
+                  "queued",
+                  "extracting",
+                  "needs_review",
+                  "failed"
+                ]
+              },
+              "jobError": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "extraction_failed",
+                      "timeout",
+                      "malformed_result",
+                      "lease_expired",
+                      "document_changed",
+                      "source_unavailable",
+                      "unsupported_document"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -7056,7 +7702,8 @@
               "sha256",
               "scan",
               "jobId",
-              "job"
+              "job",
+              "jobError"
             ],
             "additionalProperties": false
           }
@@ -7066,6 +7713,491 @@
           "revision",
           "state",
           "source"
+        ],
+        "additionalProperties": false
+      },
+      "LeaseInput": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "leaseVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "leaseToken": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        },
+        "required": [
+          "leaseVersion",
+          "leaseToken"
+        ],
+        "additionalProperties": false
+      },
+      "ClaimResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "job": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "jobId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "leaseVersion": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "leaseToken": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$"
+                  },
+                  "leaseUntil": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2
+                  },
+                  "mediaType": {
+                    "type": "string",
+                    "enum": [
+                      "application/pdf",
+                      "image/png",
+                      "image/jpeg"
+                    ]
+                  },
+                  "schemaVersion": {
+                    "type": "number",
+                    "const": 1
+                  }
+                },
+                "required": [
+                  "jobId",
+                  "leaseVersion",
+                  "leaseToken",
+                  "leaseUntil",
+                  "attempt",
+                  "mediaType",
+                  "schemaVersion"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "job"
+        ],
+        "additionalProperties": false
+      },
+      "LeaseRenewal": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "leaseUntil": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          }
+        },
+        "required": [
+          "leaseUntil"
+        ],
+        "additionalProperties": false
+      },
+      "JobResult": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "leaseVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "leaseToken": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "draft": {
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "invoiceNumber": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80,
+                    "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "USD",
+                      "LKR"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "freightBasis": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "excluded"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "headerDiscount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 21,
+                    "allOf": [
+                      {
+                        "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                      },
+                      {
+                        "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,2})?$"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fees": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 21,
+                    "allOf": [
+                      {
+                        "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                      },
+                      {
+                        "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,2})?$"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 21,
+                    "allOf": [
+                      {
+                        "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                      },
+                      {
+                        "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,2})?$"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lines": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "productId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "mappingId": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "quantity": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 21,
+                          "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unit": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "g",
+                                "kg",
+                                "mL",
+                                "L",
+                                "each"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "const": "pack"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "subtotal": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 21,
+                          "allOf": [
+                            {
+                              "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                            },
+                            {
+                              "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,2})?$"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "lineDiscount": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 21,
+                          "allOf": [
+                            {
+                              "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                            },
+                            {
+                              "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,2})?$"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "discountEligible": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "tax": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 21,
+                          "allOf": [
+                            {
+                              "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,6})?$"
+                            },
+                            {
+                              "pattern": "^(?:0|[1-9][0-9]{0,13})(?:\\.[0-9]{1,2})?$"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "taxTreatment": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "recoverable",
+                            "nonrecoverable"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "productId",
+                    "quantity",
+                    "unit",
+                    "subtotal",
+                    "lineDiscount",
+                    "discountEligible",
+                    "tax",
+                    "taxTreatment"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "supplierId",
+              "invoiceNumber",
+              "date",
+              "currency",
+              "freightBasis",
+              "headerDiscount",
+              "fees",
+              "total",
+              "lines"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "leaseVersion",
+          "leaseToken",
+          "operationId",
+          "draft"
+        ],
+        "additionalProperties": false
+      },
+      "JobFailure": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "leaseVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "leaseToken": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "operationId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "error": {
+            "type": "string",
+            "enum": [
+              "extraction_failed",
+              "timeout",
+              "malformed_result",
+              "source_unavailable",
+              "unsupported_document"
+            ]
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "leaseVersion",
+          "leaseToken",
+          "operationId",
+          "error",
+          "retryable"
+        ],
+        "additionalProperties": false
+      },
+      "JobOutcome": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "awaiting_scan",
+              "queued",
+              "extracting",
+              "needs_review",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "state"
         ],
         "additionalProperties": false
       },

@@ -8,14 +8,21 @@ export const sourceTypes = ['application/pdf', 'image/png', 'image/jpeg'] as con
 export const sourceType = z.enum(sourceTypes);
 export type SourceType = z.infer<typeof sourceType>;
 
+// docs/16 and engineering/AGENTIC_WORKFLOW: a job waits for the scan, is queued, runs under a lease, then hands a
+// proposed draft to a person or fails. A failed or unread file can always be typed in by hand.
+export const jobState = z.enum(['awaiting_scan', 'queued', 'extracting', 'needs_review', 'failed']);
+export const jobError = z.enum(['extraction_failed', 'timeout', 'malformed_result', 'lease_expired', 'document_changed',
+  'source_unavailable', 'unsupported_document']);
+
 export const sourceSummary = z.strictObject({
   mediaType: sourceType,
   bytes: z.number().int().min(1).max(maxSourceBytes),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  // Nothing reads a file before it is scanned, and no scanner is set up yet.
-  scan: z.literal('pending'),
+  // Nothing reads a file before it is scanned clean, and no scanner is set up yet.
+  scan: z.enum(['pending', 'clean']),
   jobId: id,
-  job: z.literal('awaiting_scan'),
+  job: jobState,
+  jobError: jobError.nullable().default(null),
 });
 
 export const sourceReceipt = z.strictObject({

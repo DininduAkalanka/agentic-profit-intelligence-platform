@@ -1,0 +1,29 @@
+import { z } from 'zod';
+import { draftInput } from './manual-review.ts';
+import { id } from './tenancy.ts';
+import { jobError, jobState, sourceType } from './sources.ts';
+
+// The internal worker protocol (docs/16). Only the API serves it, never through the public ingress.
+export const leaseSeconds = 120;
+const leaseVersion = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+const leaseToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const leaseInput = z.strictObject({ leaseVersion, leaseToken });
+
+export const claimed = z.strictObject({
+  jobId: id, leaseVersion, leaseToken, leaseUntil: z.iso.datetime({ offset: true }), attempt: z.number().int().min(1).max(2),
+  mediaType: sourceType, schemaVersion: z.literal(1),
+});
+export const claimResult = z.strictObject({ job: claimed.nullable() });
+export const renewed = z.strictObject({ leaseUntil: z.iso.datetime({ offset: true }) });
+
+// A proposal fills in what the document says. Suppliers, products and pack sizes are matched by deterministic code
+// and a person later (docs/05), so the worker leaves every catalog link empty and cannot name a pack.
+export const proposal = draftInput.refine(draft => draft.supplierId === null && draft.lines.every(line =>
+  line.productId === null && (line.mappingId ?? null) === null && line.unit !== 'pack'), { message: 'catalog_link' });
+
+export const resultInput = leaseInput.extend({ operationId: id, draft: proposal });
+export const failureInput = leaseInput.extend({ operationId: id,
+  error: jobError.exclude(['lease_expired', 'document_changed']), retryable: z.boolean() });
+export const jobOutcome = z.strictObject({ state: jobState });
+export const jobSchemas = { LeaseInput: leaseInput, ClaimResult: claimResult, LeaseRenewal: renewed, JobResult: resultInput,
+  JobFailure: failureInput, JobOutcome: jobOutcome };

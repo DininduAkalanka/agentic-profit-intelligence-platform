@@ -1,4 +1,4 @@
-import type { Source, SourceType } from './api';
+import type { JobState, Source, SourceType } from './api';
 
 export const maxSourceBytes = 10 * 1024 * 1024;
 const byExtension: Record<string, SourceType> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
@@ -15,4 +15,17 @@ export function sourceLabel(source: Source) {
   const size = source.bytes < 1024 * 1024 ? Math.max(1, Math.round(source.bytes / 1024)) + ' KB'
     : (source.bytes / (1024 * 1024)).toFixed(1) + ' MB';
   return typeNames[source.mediaType] + ', ' + size;
+}
+
+const jobText: Record<JobState, string> = {
+  awaiting_scan: 'Waiting for a virus scan, so it cannot be opened or read yet.',
+  queued: 'Scanned. Waiting to be read.',
+  extracting: 'Being read now.',
+  needs_review: 'Read automatically. Check every proposed value against the file before you approve.',
+  failed: 'It could not be read. Type the invoice in from the file.',
+};
+
+// What has happened to an uploaded file. A proposal is never approved without a person.
+export function jobLabel(source: Source) {
+  return jobText[source.job];
 }

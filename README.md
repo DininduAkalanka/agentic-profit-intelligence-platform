@@ -76,7 +76,8 @@ The platform focuses on purchase-cost intelligence and decision support. It is n
 | Manual invoice entry, approval, rejection and amendments | T04 local browser and API workflow |
 | Approved invoice CSV export | T05 local owner/admin API, with audit and cursor pagination |
 | Invoice file upload (PDF, PNG, JPEG) | T05 local private storage for synthetic files; files wait for a virus scan and are not read |
-| OCR and extraction | Planned (T08, T09) |
+| Durable extraction jobs and internal worker API | T08 leases, fencing, retries and replay; closed until a virus scanner marks files clean |
+| Worker, OCR and extraction | Planned (T08 worker, T09 OCR) |
 | Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
 | Margin dashboards, anomaly monitoring and procurement recommendations | Product direction; requires additional implementation and data |
 
@@ -482,6 +483,7 @@ The fixture returns a synthetic invoice identifier and a null due date. It rejec
 | `DATABASE_URL_FILE` | Runtime DB connection supplied via local Compose secret |
 | `MIGRATION_DATABASE_URL_FILE` | Separate migration credential file |
 | `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_PUBLIC_JWKS_FILE` | Local identity verification configuration |
+| `WORKER_TOKEN_FILE` | Secret the extraction worker presents. Unset, the internal job routes answer 404. Not set in Compose until a worker exists |
 | `SOURCE_STORAGE_DIR` | Absolute path of the private folder for uploaded invoice files. Unset, the API refuses files with 503 |
 | `AI_MODE=mock` | Only supported Python fixture mode |
 | `ALLOW_LIVE_AI=false`, `ALLOW_PAID_USAGE=false` | Preserve offline mock-only behavior |
@@ -604,6 +606,18 @@ A file can hold up to 2 MiB and 2,000 rows. One error rejects the whole file, an
 A reviewer can upload a PDF, PNG or JPEG of up to 10 MiB with "Upload an invoice file". **Use test invoices only:** virus scanning is not set up yet.
 
 The API checks that the content matches the declared type. It refuses empty or damaged files, images over 40 million pixels, and PDFs that are encrypted or contain scripts, attachments or forms. It cannot see inside compressed PDF streams or count pages, so this check does not make a file safe to open. A file that passes is kept privately with a random name, and its SHA-256 goes in the audit log. The upload creates an empty draft and an extraction job. Both wait for a virus scan, so you can type the invoice in meanwhile. Retrying with the same key returns the first upload.
+
+### Extraction jobs
+
+Each upload has a job that reads the file and proposes a draft. A worker talks to the API through internal routes under `/api/v1/internal/jobs`. The public web server refuses these routes, and the API answers 404 unless `WORKER_TOKEN_FILE` is set. The worker never connects to the database.
+
+- **Claim:** the worker leases the next ready job for 120 seconds and renews the lease while it works. Only one worker gets a job. A lease that expires passes the job to the next claim, and the old lease can no longer write.
+- **Read:** the worker reads the file only through its current lease and never learns where it is stored.
+- **Propose:** the result becomes the next draft revision, which a person must still check and approve. Supplier, product and pack links stay empty for deterministic matching and the reviewer. If someone typed into the draft first, the proposal is dropped and their work stands.
+- **Fail:** a temporary failure is retried once after a delay. After two attempts the job stops and the invoice can be typed in.
+- **Retry safely:** repeating a result with the same operation ID returns the first outcome.
+
+**A job runs only after its file is scanned clean, and there is no scanner yet.** So no job runs in the app today. The tests stand in for a scanner with synthetic files.
 
 Files cannot be deleted yet. If the API stops between storing a file and recording it, the file stays on disk with no record, and nothing reads it.
 
