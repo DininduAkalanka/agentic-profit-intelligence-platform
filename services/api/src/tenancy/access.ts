@@ -89,6 +89,20 @@ export class TenantAccess implements OnModuleDestroy {
     }
   }
 
+  // For the internal worker routes: the restricted role with no session or workspace. RLS shows nothing here, so
+  // only the reviewed guard.*_job functions can reach a job, and only through its lease.
+  async internal<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    if (!this.client) throw failure(503, 'database_unavailable');
+    try {
+      return await this.client.$transaction(async tx => {
+        await requireSafeRole(tx);
+        return work(tx);
+      }, { isolationLevel: 'ReadCommitted' });
+    } catch (error) {
+      throw accessFailure(error);
+    }
+  }
+
   // The readiness route needs no session, so callers share one check instead of each taking a connection.
   ready(): Promise<void> {
     if (!this.readiness || Date.now() > this.readiness.until) {

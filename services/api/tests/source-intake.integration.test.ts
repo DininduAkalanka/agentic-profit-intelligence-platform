@@ -103,7 +103,7 @@ it('keeps a checked file privately and records one document, file and job for a 
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const receipt = responses[0]!.json<{ documentId: string; source: { jobId: string } }>();
   expect(receipt).toEqual({ documentId: expect.any(String), revision: 1, state: 'needs_review', source: {
-    mediaType: 'image/png', bytes: bytes.length, sha256, scan: 'pending', jobId: expect.any(String), job: 'awaiting_scan' } });
+    mediaType: 'image/png', bytes: bytes.length, sha256, scan: 'pending', jobId: expect.any(String), job: 'awaiting_scan', jobError: null } });
   expect(responses[1]!.json()).toEqual(receipt);
   expect(await stored()).toEqual({ files: 1, staging: 0, sources: 1, jobs: 1, documents: 1 });
 

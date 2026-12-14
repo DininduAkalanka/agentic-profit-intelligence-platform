@@ -314,6 +314,16 @@ model Job {
   documentId String     @map("document_id") @db.Uuid
   kind       String
   state      String     @default("awaiting_scan")
+  attempts   Int        @default(0)
+  leaseVersion BigInt   @default(0) @map("lease_version")
+  leaseHash  String?    @map("lease_hash") @db.Char(64)
+  leaseUntil DateTime?  @map("lease_until") @db.Timestamptz(3)
+  availableAt DateTime  @default(now()) @map("available_at") @db.Timestamptz(3)
+  baseRevision Int?     @map("base_revision")
+  safeError  String?    @map("safe_error")
+  resultOperation String? @map("result_operation") @db.Uuid
+  resultDigest String?  @map("result_digest") @db.Char(64)
+  updatedAt  DateTime   @default(now()) @map("updated_at") @db.Timestamptz(3)
   createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   source     SourceFile @relation(fields: [tenantId, documentId], references: [tenantId, documentId], onDelete: Restrict)
 

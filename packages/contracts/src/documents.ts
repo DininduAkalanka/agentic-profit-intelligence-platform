@@ -6,7 +6,8 @@ import { importError, reviewSchemas } from './manual-review.ts';
 import { dashboardSchemas } from './dashboard.ts';
 import { priceSchemas } from './prices.ts';
 import { maxSourceBytes, sourceSchemas, sourceTypes } from './sources.ts';
-const operations = { ...tenantSchemas, ...reviewSchemas, ...priceSchemas, ...dashboardSchemas, ...sourceSchemas };
+import { jobSchemas } from './jobs.ts';
+const operations = { ...tenantSchemas, ...reviewSchemas, ...priceSchemas, ...dashboardSchemas, ...sourceSchemas, ...jobSchemas };
 
 const json = (schema: z.ZodType) => z.toJSONSchema(schema, { target: 'draft-2020-12' });
 const ref = (name: string) => ({ $ref: '#/components/schemas/' + name });
@@ -45,6 +46,27 @@ const priceFilters = [afterParam,
   { in: 'query', name: 'currency', schema: { type: 'string', enum: ['USD','LKR'] } },
   ...['from','to'].map(name => ({ in: 'query', name, schema: { type: 'string', format: 'date' } }))];
 const created = { 'application/json': { schema: { oneOf: [ref('InitialManualDraft'), ref('InvoiceImport')] } } };
+// The worker protocol (docs/16). The public ingress refuses these paths; without a worker secret the API answers 404.
+function internalPaths() {
+  const jobParam = { ...tenantParam, name: 'id' };
+  const operation = (operationId: string, description: string, output: keyof typeof operations | null, input?: keyof typeof operations) => ({
+    post: { operationId, description, tags: ['internal'], 'x-implementation-status': 'implemented', security: [{ workerAuth: [] }],
+      parameters: operationId === 'claimJob' ? [] : [jobParam],
+      ...(input ? { requestBody: { required: true, content: body(input) } } : {}),
+      responses: { '200': output ? { description: 'Success', content: body(output) }
+        : { description: 'The file bytes', content: { 'application/octet-stream': { schema: { type: 'string', contentMediaType: 'application/octet-stream' } } } },
+      '401': error('Worker secret required'), '404': error('Worker routes not configured'),
+      '409': error('Lease lost, or operation ID reused with another payload'), '422': error('Invalid request'), ...serverError,
+      '503': error('Dependency unavailable') } } });
+  return {
+    '/api/v1/internal/jobs/claim': operation('claimJob', 'Lease the next job whose file was scanned clean, or return null.', 'ClaimResult'),
+    '/api/v1/internal/jobs/{id}/heartbeat': operation('renewJobLease', 'Extend a current lease.', 'LeaseRenewal', 'LeaseInput'),
+    '/api/v1/internal/jobs/{id}/source': operation('readJobSource', 'Read the leased job\'s file.', null, 'LeaseInput'),
+    '/api/v1/internal/jobs/{id}/result': operation('completeJob', 'Record a proposed draft for review. Catalog links must be null.', 'JobOutcome', 'JobResult'),
+    '/api/v1/internal/jobs/{id}/failure': operation('failJob', 'Record a failure; a retryable one is queued again while an attempt remains.', 'JobOutcome', 'JobFailure'),
+  };
+}
+
 export const openapi = {
   openapi: '3.1.1', info: { title: 'ProfitGuard local API', version: '1.0.0' },
   paths: {
@@ -115,6 +137,7 @@ export const openapi = {
         '503': error('Dependency unavailable, or file uploads not configured (source_storage_unavailable)'),
       },
     } },
+    ...internalPaths(),
     '/api/v1/tenants/{tenantId}/documents/{id}/draft': {
       get: protectedOperation('readManualDraft','ManualRecord','200',[tenantParam,documentParam]),
       put: protectedOperation('saveManualDraft','ManualRecord','200',[tenantParam,documentParam],'DraftSave'),
@@ -147,7 +170,8 @@ export const openapi = {
       post: protectedOperation('amendInvoice','ManualRecord','200',[tenantParam,documentParam,idempotencyParam],'InvoiceAmendment'),
     },
   },
-  components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } }, schemas },
+  components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' },
+    workerAuth: { type: 'apiKey', in: 'header', name: 'Authorization', description: 'Worker <secret>. Internal network only.' } }, schemas },
 };
 
 export const artifacts = {
