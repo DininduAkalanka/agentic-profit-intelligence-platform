@@ -63,6 +63,7 @@ model Membership {
   manualReceipts ManualReceipt[]
   duplicateDecisions DuplicateDecision[]
   alertDecisions AlertDecision[]
+  sourceFiles SourceFile[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, issuer, subject])
@@ -215,6 +216,7 @@ model ManualDocument {
   createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   organization     Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   drafts           ManualDraft[]
+  source           SourceFile?
   approval         InvoiceRevision? @relation(fields: [tenantId, id, approvedRevision], references: [tenantId, invoiceId, revision], onDelete: Restrict)
 
   @@unique([tenantId, id])
@@ -285,4 +287,37 @@ model AlertDecision {
 
   @@id([tenantId, lineId, baselineLineId, ruleVersion, version])
   @@map("alert_decisions")
+}
+
+model SourceFile {
+  tenantId   String         @map("tenant_id") @db.Uuid
+  documentId String         @map("document_id") @db.Uuid
+  storageKey String         @unique @map("storage_key") @db.Uuid
+  mediaType  String         @map("media_type")
+  bytes      Int
+  sha256     String         @db.Char(64)
+  scanState  String         @default("pending") @map("scan_state")
+  uploadedBy String         @map("uploaded_by") @db.Uuid
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  document   ManualDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict)
+  uploader   Membership     @relation(fields: [tenantId, uploadedBy], references: [tenantId, id], onDelete: Restrict)
+  jobs       Job[]
+
+  @@id([tenantId, documentId])
+  @@index([tenantId, sha256], map: "source_files_hash")
+  @@map("source_files")
+}
+
+model Job {
+  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String     @map("tenant_id") @db.Uuid
+  documentId String     @map("document_id") @db.Uuid
+  kind       String
+  state      String     @default("awaiting_scan")
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  source     SourceFile @relation(fields: [tenantId, documentId], references: [tenantId, documentId], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, documentId, kind])
+  @@map("jobs")
 }

@@ -51,6 +51,7 @@
 }
 .invoice-review-check { margin-block: 14px; }
 .invoice-alert { background: #faeae5; color: #773021; margin-bottom: 12px; }
+.invoice-caution { border-left: 4px solid #773021; padding-left: 8px; color: #773021; font-weight: 700; }
 .invoice-notice { margin-bottom: 12px; }
 .invoice-badge {
   display: inline-block; padding: 4px 9px; border-radius: 999px; border: 1px solid #c6d9bf;

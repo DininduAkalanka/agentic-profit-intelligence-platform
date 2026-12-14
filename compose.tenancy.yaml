@@ -49,11 +49,16 @@ services:
       AUTH_ISSUER: urn:profitguard:local:synthetic
       AUTH_AUDIENCE: authenticated
       AUTH_PUBLIC_JWKS_FILE: /run/secrets/public-jwks
+      # Uploaded invoice files, for synthetic test files only until a virus scanner is chosen.
+      SOURCE_STORAGE_DIR: /var/lib/profitguard/sources
     secrets: [runtime-url, public-jwks]
+    volumes:
+      - source-files:/var/lib/profitguard/sources
     depends_on:
       migrate: {condition: service_completed_successfully}
 volumes:
   tenant-data:
+  source-files:
 secrets:
   bootstrap-password: {file: ./.tools/t03-local/bootstrap-password}
   owner-password: {file: ./.tools/t03-local/owner-password}

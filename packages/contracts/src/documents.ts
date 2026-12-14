@@ -5,7 +5,8 @@ import { tenantSchemas } from './tenancy.ts';
 import { importError, reviewSchemas } from './manual-review.ts';
 import { dashboardSchemas } from './dashboard.ts';
 import { priceSchemas } from './prices.ts';
-const operations = { ...tenantSchemas, ...reviewSchemas, ...priceSchemas, ...dashboardSchemas };
+import { maxSourceBytes, sourceSchemas, sourceTypes } from './sources.ts';
+const operations = { ...tenantSchemas, ...reviewSchemas, ...priceSchemas, ...dashboardSchemas, ...sourceSchemas };
 
 const json = (schema: z.ZodType) => z.toJSONSchema(schema, { target: 'draft-2020-12' });
 const ref = (name: string) => ({ $ref: '#/components/schemas/' + name });
@@ -97,16 +98,21 @@ export const openapi = {
       post: {
       operationId: 'createManualDraft', 'x-implementation-status': 'implemented',
       description: 'An active reviewer, admin or owner creates an empty reviewable revision from JSON, or one draft for each invoice in a CSV file. '
-        + 'A CSV file holds at most 2 MiB and 2,000 rows. It is read once and not kept. One error rejects the whole file, and the problem lists up to 100 errors by row.',
+        + 'A CSV file holds at most 2 MiB and 2,000 rows. It is read once and not kept. One error rejects the whole file, and the problem lists up to 100 errors by row. '
+        + 'A PDF, PNG or JPEG invoice file of at most 10 MiB is checked, kept in private storage and accepted with an empty draft and a job. '
+        + 'The file waits for a virus scan before anything reads it. The server accepts files only when private storage is configured.',
       security: [{ bearerAuth: [] }],
       parameters: [tenantParam, idempotencyParam, { in: 'query', name: 'repeat', required: false, description: 'Import a CSV file that was imported before.', schema: { type: 'string', enum: ['true'] } }],
-      requestBody: { required: true, content: { ...body('ManualRequest'), 'text/csv': { schema: { type: 'string', maxLength: 2097152 } } } },
+      requestBody: { required: true, content: { ...body('ManualRequest'), 'text/csv': { schema: { type: 'string', maxLength: 2097152 } },
+        ...Object.fromEntries(sourceTypes.map(type => [type, { schema: { type: 'string', contentMediaType: type, maxLength: maxSourceBytes } }])) } },
       responses: {
         '201': { description: 'Created synchronously: the initial draft, or the drafts from a CSV file', content: created },
         '200': { description: 'Same authorized key and payload replay the original result', content: created },
+        '202': { description: 'Invoice file accepted and waiting for a virus scan. The same key and file return the same document and job', content: body('SourceReceipt') },
         '401': error('Verified session required'), '403': error('Reviewer role required'),
         '404': error('Workspace unavailable'), '409': error('Key already used with a different payload, or CSV file already imported'),
-        '422': error('Invalid draft request or CSV file'), ...bodyErrors, ...serverError, '503': error('Dependency unavailable'),
+        '422': error('Invalid draft request, CSV file or invoice file'), ...bodyErrors, ...serverError,
+        '503': error('Dependency unavailable, or file uploads not configured (source_storage_unavailable)'),
       },
     } },
     '/api/v1/tenants/{tenantId}/documents/{id}/draft': {

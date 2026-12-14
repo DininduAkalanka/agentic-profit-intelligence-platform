@@ -24,6 +24,9 @@ COPY services/api/prisma.config.ts ./services/api/
 COPY services/api/prisma ./services/api/prisma
 RUN pnpm -r build
 
+# The API's private file store. It is empty in the image and owned by the runtime user, so a new volume inherits that.
+RUN mkdir -p /out/sources
+
 FROM manifests AS api-dependencies
 RUN pnpm --filter @profitguard/api... install --prod --frozen-lockfile
 
@@ -59,6 +62,7 @@ COPY --from=build /app/packages/financial-domain/src ./packages/financial-domain
 COPY --from=api-dependencies /app/services/api/node_modules ./services/api/node_modules
 COPY --from=build /app/services/api/package.json ./services/api/package.json
 COPY --from=build /app/services/api/dist ./services/api/dist
+COPY --from=build --chown=65532:65532 --chmod=700 /out/sources /var/lib/profitguard/sources
 ENV HOST=0.0.0.0
 CMD ["services/api/dist/main.js"]
 

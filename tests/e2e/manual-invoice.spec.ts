@@ -289,6 +289,47 @@ test('a CSV file shows its errors, then imports after a repeat warning', async (
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
+test('an invoice file is checked, retried with the same key and shown as waiting for a scan', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await openInvoice(page, openRecord);
+  const source = { mediaType: 'application/pdf', bytes: 2048, sha256: 'ab'.repeat(32), scan: 'pending', jobId: '00000000-0000-4000-8000-000000000009', job: 'awaiting_scan' };
+  const uploaded = { ...openRecord, invoiceNumber: null, draft: null, source };
+  const calls: { type: string | undefined; size: number; key: string | undefined }[] = [];
+  await page.route('**/documents{,?*}', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST') {
+      await route.fulfill({ json: { items: calls.length > 2 ? [{ ...uploaded, draft: undefined }] : [], nextCursor: null } });
+      return;
+    }
+    calls.push({ type: request.headers()['content-type'], size: request.postDataBuffer()?.length ?? 0, key: request.headers()['idempotency-key'] });
+    if (calls.length === 1) await route.fulfill({ status: 422, json: { code: 'unsafe_pdf' } });
+    else if (calls.length === 2) await route.fulfill({ status: 503, json: { code: 'database_unavailable' } });
+    else await route.fulfill({ status: 202, json: { documentId, revision: 1, state: 'needs_review', source } });
+  });
+  await page.route('**' + documentPath, route => route.fulfill({ json: uploaded }));
+  await page.getByText('Upload an invoice file', { exact: true }).click();
+  await expect(page.getByRole('note')).toHaveText('Test invoices only. Virus scanning is not set up yet, so do not upload real invoices.');
+  const file = page.getByLabel('Invoice file');
+  await file.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not an invoice') });
+  await page.getByRole('button', { name: 'Upload file' }).click();
+  await expect(page.getByText('Choose a PDF, PNG or JPEG file.')).toBeVisible();
+  expect(calls).toHaveLength(0);
+  await file.setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 synthetic %%EOF') });
+  await page.getByRole('button', { name: 'Upload file' }).click();
+  await expect(page.locator('.invoice-alert')).toContainText('encrypted or contains scripts');
+  await page.getByRole('button', { name: 'Upload file' }).click();
+  await expect(page.locator('.invoice-alert')).toContainText('temporarily unavailable');
+  await page.getByRole('button', { name: 'Upload file' }).click();
+  await expect(page.getByRole('status')).toContainText('File received and kept privately.');
+  await expect(page.getByRole('button', { name: /Uploaded file/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Source file' })).toContainText('PDF, 2 KB. Waiting for a virus scan');
+  expect(calls.map(call => call.type)).toEqual(['application/pdf', 'application/pdf', 'application/pdf']);
+  expect(calls.every(call => call.size === 24)).toBe(true);
+  // A failed attempt is retried with the same key, so the API cannot store the file twice.
+  expect(new Set(calls.map(call => call.key)).size).toBe(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
 for (const role of ['reviewer', 'viewer']) test('price history explains each change to a ' + role, async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 800 });
   const product = { id: '00000000-0000-4000-8000-000000000004', name: 'Synthetic rice', baseUnit: 'kg' };

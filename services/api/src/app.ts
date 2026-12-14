@@ -8,6 +8,9 @@ import { TENANCY, TenantAccess, type TenantSettings } from './tenancy/access.js'
 import { TenantController } from './tenancy/controller.js';
 import { maxImportBytes } from './invoices/csv.js';
 import { ManualInvoiceController } from './invoices/controller.js';
+import { maxSourceBytes, sourceTypes } from '@profitguard/contracts/sources';
+import { SOURCES } from './sources/token.js';
+import type { SourceStore } from './sources/store.js';
 
 @Controller('health')
 class HealthController {
@@ -28,19 +31,22 @@ class HealthController {
 @Module({ controllers: [HealthController, TenantController, ManualInvoiceController] })
 class AppModule {}
 
-export async function createApp(settings?: TenantSettings): Promise<NestFastifyApplication> {
+// Uploads stay off unless a private store is given (SOURCE_STORAGE_DIR in main.ts).
+export async function createApp(settings?: TenantSettings, store: SourceStore | null = null): Promise<NestFastifyApplication> {
   const adapter = new FastifyAdapter({ logger: false, bodyLimit: 64 * 1024, frameworkErrors: sendProblem });
   adapter.getInstance().addHook('onRequest', async (request, reply) => {
     if (request.url !== '/api/v1/health') reply.header('Cache-Control', 'private, no-store');
   });
-  // Only this route takes a file. Refuse the rest, and anonymous callers, before reading up to 2 MiB.
+  // Only this route takes a file. Refuse the rest, and anonymous callers, before reading up to 10 MiB.
   adapter.getInstance().addHook('preParsing', async request => {
-    if (!/^text\/csv\b/i.test(request.headers['content-type'] ?? '')) return;
-    if (request.routeOptions.url !== '/api/v1/tenants/:tenantId/documents') throw failure(415, 'unsupported_media_type');
+    if (!/^(?:text\/csv|application\/pdf|image\/png|image\/jpeg)\b/i.test(request.headers['content-type'] ?? '')) return;
+    if (request.method !== 'POST' || request.routeOptions.url !== '/api/v1/tenants/:tenantId/documents') throw failure(415, 'unsupported_media_type');
     if (!request.headers.authorization) throw failure(401, 'session_required');
   });
   adapter.getInstance().addContentTypeParser('text/csv', { parseAs: 'buffer', bodyLimit: maxImportBytes }, async (_request: unknown, body: Buffer) => body);
-  const module = { module: AppModule, providers: [{ provide: TENANCY, useValue: new TenantAccess(settings) }] };
+  adapter.getInstance().addContentTypeParser([...sourceTypes], { parseAs: 'buffer', bodyLimit: maxSourceBytes },
+    async (_request: unknown, body: Buffer) => body);
+  const module = { module: AppModule, providers: [{ provide: TENANCY, useValue: new TenantAccess(settings) }, { provide: SOURCES, useValue: { store } }] };
   const app = await NestFactory.create<NestFastifyApplication>(module, adapter, {
     logger: false, abortOnError: false,
   });

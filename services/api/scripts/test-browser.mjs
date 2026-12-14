@@ -3,10 +3,13 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { SignJWT } from 'jose';
 import { createApp } from '../dist/app.js';
+import { LocalSourceStore } from '../dist/sources/store.js';
 
 // Only test-db.mjs supplies this temporary database URL and the run marker.
 export async function runBrowser(root, databaseUrl, runId) {
@@ -17,8 +20,10 @@ export async function runBrowser(root, databaseUrl, runId) {
   const token = await new SignJWT({ email: 'browser@example.test', email_verified: true })
     .setProtectedHeader({ alg: 'ES256', kid }).setSubject(randomUUID())
     .setIssuer(issuer).setAudience(audience).setExpirationTime('5m').sign(privateKey);
+  // Uploaded synthetic files go to a temporary folder that is removed afterwards.
+  const sources = await mkdtemp(join(tmpdir(), 'profitguard-browser-sources-'));
   const api = await createApp({ databaseUrl, issuer, audience,
-    jwks: { keys: [{ ...publicKey.export({ format: 'jwk' }), kid, alg: 'ES256' }] } });
+    jwks: { keys: [{ ...publicKey.export({ format: 'jwk' }), kid, alg: 'ES256' }] } }, new LocalSourceStore(sources));
   const webDir = join(root, 'apps/web');
   const next = createRequire(join(webDir, 'package.json'))('next');
   const web = next({ dev: false, dir: webDir, hostname: '127.0.0.1' });
@@ -53,5 +58,6 @@ export async function runBrowser(root, databaseUrl, runId) {
     }
     await web.close();
     await api.close();
+    await rm(sources, { recursive: true, force: true });
   }
 }

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import { pdf } from '../fixtures/source-files';
 
 function checkDisposableStack() {
   const project = basename(process.cwd());
@@ -133,6 +134,14 @@ test('manual invoice against a disposable local database', async ({ page }, test
   await dialog.getByRole('button', { name: 'Confirm rejection' }).click();
   await expect(page.getByRole('status')).toHaveText('Draft rejected.');
   await expect(page.getByText(/Active approval/)).toBeVisible();
+
+  await page.getByText('Upload an invoice file', { exact: true }).click();
+  await page.getByLabel('Invoice file').setInputFiles({ name: 'synthetic-invoice.pdf', mimeType: 'application/pdf', buffer: pdf() });
+  await page.getByRole('button', { name: 'Upload file' }).click();
+  await expect(page.getByRole('status')).toContainText('File received and kept privately.');
+  await expect(page.getByRole('region', { name: 'Source file' })).toContainText('PDF, 1 KB. Waiting for a virus scan');
+  await expect(page.getByRole('button', { name: /Uploaded file/ })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('source-upload.png'), fullPage: true });
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);

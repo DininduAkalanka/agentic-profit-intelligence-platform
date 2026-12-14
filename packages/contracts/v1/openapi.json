@@ -2061,7 +2061,7 @@
       "post": {
         "operationId": "createManualDraft",
         "x-implementation-status": "implemented",
-        "description": "An active reviewer, admin or owner creates an empty reviewable revision from JSON, or one draft for each invoice in a CSV file. A CSV file holds at most 2 MiB and 2,000 rows. It is read once and not kept. One error rejects the whole file, and the problem lists up to 100 errors by row.",
+        "description": "An active reviewer, admin or owner creates an empty reviewable revision from JSON, or one draft for each invoice in a CSV file. A CSV file holds at most 2 MiB and 2,000 rows. It is read once and not kept. One error rejects the whole file, and the problem lists up to 100 errors by row. A PDF, PNG or JPEG invoice file of at most 10 MiB is checked, kept in private storage and accepted with an empty draft and a job. The file waits for a virus scan before anything reads it. The server accepts files only when private storage is configured.",
         "security": [
           {
             "bearerAuth": []
@@ -2112,6 +2112,27 @@
                 "type": "string",
                 "maxLength": 2097152
               }
+            },
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "application/pdf",
+                "maxLength": 10485760
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/png",
+                "maxLength": 10485760
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/jpeg",
+                "maxLength": 10485760
+              }
             }
           }
         },
@@ -2146,6 +2167,16 @@
                       "$ref": "#/components/schemas/InvoiceImport"
                     }
                   ]
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Invoice file accepted and waiting for a virus scan. The same key and file return the same document and job",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceReceipt"
                 }
               }
             }
@@ -2221,7 +2252,7 @@
             }
           },
           "422": {
-            "description": "Invalid draft request or CSV file",
+            "description": "Invalid draft request, CSV file or invoice file",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2241,7 +2272,7 @@
             }
           },
           "503": {
-            "description": "Dependency unavailable",
+            "description": "Dependency unavailable, or file uploads not configured (source_storage_unavailable)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4651,6 +4682,58 @@
               }
             ]
           },
+          "source": {
+            "default": null,
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "mediaType": {
+                    "type": "string",
+                    "enum": [
+                      "application/pdf",
+                      "image/png",
+                      "image/jpeg"
+                    ]
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10485760
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "scan": {
+                    "type": "string",
+                    "const": "pending"
+                  },
+                  "jobId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "job": {
+                    "type": "string",
+                    "const": "awaiting_scan"
+                  }
+                },
+                "required": [
+                  "mediaType",
+                  "bytes",
+                  "sha256",
+                  "scan",
+                  "jobId",
+                  "job"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "draft": {
             "anyOf": [
               {
@@ -5354,6 +5437,7 @@
           "state",
           "approvedRevision",
           "invoiceNumber",
+          "source",
           "draft",
           "approvedDraft",
           "validation",
@@ -5413,6 +5497,58 @@
                       "type": "null"
                     }
                   ]
+                },
+                "source": {
+                  "default": null,
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "mediaType": {
+                          "type": "string",
+                          "enum": [
+                            "application/pdf",
+                            "image/png",
+                            "image/jpeg"
+                          ]
+                        },
+                        "bytes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10485760
+                        },
+                        "sha256": {
+                          "type": "string",
+                          "pattern": "^[0-9a-f]{64}$"
+                        },
+                        "scan": {
+                          "type": "string",
+                          "const": "pending"
+                        },
+                        "jobId": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "job": {
+                          "type": "string",
+                          "const": "awaiting_scan"
+                        }
+                      },
+                      "required": [
+                        "mediaType",
+                        "bytes",
+                        "sha256",
+                        "scan",
+                        "jobId",
+                        "job"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -5420,7 +5556,8 @@
                 "revision",
                 "state",
                 "approvedRevision",
-                "invoiceNumber"
+                "invoiceNumber",
+                "source"
               ],
               "additionalProperties": false
             }
@@ -6814,6 +6951,121 @@
           "pendingReview",
           "openAlerts",
           "recent"
+        ],
+        "additionalProperties": false
+      },
+      "SourceSummary": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "mediaType": {
+            "type": "string",
+            "enum": [
+              "application/pdf",
+              "image/png",
+              "image/jpeg"
+            ]
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10485760
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "scan": {
+            "type": "string",
+            "const": "pending"
+          },
+          "jobId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "job": {
+            "type": "string",
+            "const": "awaiting_scan"
+          }
+        },
+        "required": [
+          "mediaType",
+          "bytes",
+          "sha256",
+          "scan",
+          "jobId",
+          "job"
+        ],
+        "additionalProperties": false
+      },
+      "SourceReceipt": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "revision": {
+            "type": "number",
+            "const": 1
+          },
+          "state": {
+            "type": "string",
+            "const": "needs_review"
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "mediaType": {
+                "type": "string",
+                "enum": [
+                  "application/pdf",
+                  "image/png",
+                  "image/jpeg"
+                ]
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10485760
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "scan": {
+                "type": "string",
+                "const": "pending"
+              },
+              "jobId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "job": {
+                "type": "string",
+                "const": "awaiting_scan"
+              }
+            },
+            "required": [
+              "mediaType",
+              "bytes",
+              "sha256",
+              "scan",
+              "jobId",
+              "job"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "documentId",
+          "revision",
+          "state",
+          "source"
         ],
         "additionalProperties": false
       },

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { decimalText } from './schemas.ts';
 import { id, pagination, printable } from './tenancy.ts';
+import { sourceSummary } from './sources.ts';
 
 export const baseUnit = z.enum(['g', 'kg', 'mL', 'L', 'each']);
 const money = decimalText.regex(/^(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,2})?$/).nullable();
@@ -25,6 +26,8 @@ export const draftInput = z.strictObject({
 });
 export const manualListRow = z.strictObject({
   documentId: id, revision, state, approvedRevision: revision.nullable(), invoiceNumber: invoiceNumber.nullable(),
+  // The uploaded file behind a draft. Typed and CSV drafts, and receipts saved before uploads, have none.
+  source: sourceSummary.nullable().default(null),
 });
 export const manualRecord = manualListRow.extend({
   draft: draftInput.nullable(),

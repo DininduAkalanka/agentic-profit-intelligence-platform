@@ -7,6 +7,10 @@ import { amendment, decision, distinctInput, draftSave, exportPagination, import
 import { dashboardQuery } from '@profitguard/contracts/dashboard';
 import { alertDecision, alertQuery, priceQuery } from '@profitguard/contracts/prices';
 import { id } from '@profitguard/contracts/tenancy';
+import { sourceType } from '@profitguard/contracts/sources';
+import { receiveSource } from '../sources/intake.js';
+import { SOURCES } from '../sources/token.js';
+import type { SourceStore } from '../sources/store.js';
 import { failure, TENANCY, TenantAccess } from '../tenancy/access.js';
 import { Actor, SessionGuard } from '../tenancy/guard.js';
 import type { Identity } from '../tenancy/session.js';
@@ -38,7 +42,8 @@ const tenantId = (value: string) => parse(id, value).toLowerCase();
 @UseGuards(SessionGuard)
 @Controller('tenants/:tenantId')
 export class ManualInvoiceController {
-  constructor(@Inject(TENANCY) private readonly access: TenantAccess) {}
+  constructor(@Inject(TENANCY) private readonly access: TenantAccess,
+    @Inject(SOURCES) private readonly sources: { store: SourceStore | null }) {}
 
   @Get('exports/invoices')
   async exportApproved(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Query() query: unknown,
@@ -63,8 +68,16 @@ export class ManualInvoiceController {
 
   @Post('documents')
   async create(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Body() input: unknown,
-    @Headers('idempotency-key') key: unknown, @Query() query: unknown, @Res({ passthrough: true }) response: FastifyReply) {
+    @Headers('idempotency-key') key: unknown, @Headers('content-type') contentType: unknown, @Query() query: unknown,
+    @Res({ passthrough: true }) response: FastifyReply) {
     const scope = tenantId(tenant);
+    const fileType = sourceType.safeParse(String(contentType ?? '').split(';')[0]!.trim().toLowerCase());
+    if (fileType.success && Buffer.isBuffer(input)) {
+      // Accepted, not processed: the file waits for a virus scan before the job can read it.
+      const received = await receiveSource(this.access, this.sources.store, actor, scope, parse(id, key).toLowerCase(), fileType.data, input);
+      response.code(202);
+      return received.value;
+    }
     if (Buffer.isBuffer(input)) {
       const { repeat } = parse(importQuery, query);
       const importKey = parse(id, key).toLowerCase();
