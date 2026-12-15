@@ -78,8 +78,10 @@ The platform focuses on purchase-cost intelligence and decision support. It is n
 | Invoice file upload (PDF, PNG, JPEG) | T05 local private storage for synthetic files; read only after a virus scan finds them clean |
 | Virus scanning (ClamAV) | Opt-in `compose.scan.yaml`; the API streams each file to an isolated ClamAV daemon and records the verdict |
 | Durable extraction jobs and internal worker API | T08 leases, fencing, retries and replay; a job runs only after its file is scanned clean |
-| Extraction worker (LangGraph, offline mock) | T08 — Python worker in Compose; reads only through the API and proposes drafts for review |
-| OCR and live model extraction | Planned (T09 OCR, T10 live model after approval) |
+| Extraction worker (LangGraph, no live model) | T08 — Python worker in Compose; reads only through the API and proposes drafts for review |
+| PDF text reading | T09 — sandboxed parser gives numbered text lines, up to 10 pages |
+| Draft values from clear labels | T09 — fixed rules propose the invoice number, date, currency and total, each with the line it came from |
+| OCR for scans and photos, live model extraction | Planned (T09 OCR, T10 live model after approval) |
 | Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
 | Margin dashboards, anomaly monitoring and procurement recommendations | Product direction; requires additional implementation and data |
 
@@ -184,7 +186,7 @@ This is a responsibility-level view, not a claim about every internal class. Kee
 
 ## Agentic intelligence architecture
 
-**Mostly target design.** Implemented today: a Python worker whose bounded LangGraph loop asks an offline mock provider for a draft, validates it and allows one repair. The mock proposes no values, and there is no OCR or live model yet. A live model provider, vector database, agent framework and queue have not been established by the reviewed files. The following architecture is a recommendation for future implementation, not a description of deployed services.
+**Mostly target design.** Implemented today: a Python worker whose bounded LangGraph loop asks a provider for a draft, validates it and allows one repair. The worker reads the text of a PDF in a sandbox first. The provider is a set of fixed rules, not a model, and there is no OCR or live model yet. A live model provider, vector database, agent framework and queue have not been established by the reviewed files. The following architecture is a recommendation for future implementation, not a description of deployed services.
 
 Prefer a bounded, stateful workflow over an unconstrained group of conversational agents. Start with one orchestrator and specialized capabilities; introduce independently deployed agents only when workload, ownership or evaluation results justify the complexity.
 
@@ -324,7 +326,7 @@ Versions below are drawn from repository manifests, not recommendations to insta
 | API | NestJS 12.6.3, Fastify 5.12.8 | HTTP application and transport |
 | Validation and identity | Zod 4.6.7, jose 6.2.19 | Runtime validation and token handling |
 | Persistence | PostgreSQL, Prisma 7.10.1, adapter-pg | Relational data and migrations |
-| Extraction worker | Python 3.12, Pydantic 2.14.4, LangGraph 1.2.25, uv | Offline mock extraction under the API's job leases; dependency releases capped by date in `uv.lock` |
+| Extraction worker | Python 3.12, Pydantic 2.14.4, LangGraph 1.2.25, pypdf 7.3.1, uv | Offline mock extraction under the API's job leases; dependency releases capped by date in `uv.lock` |
 | Virus scanning | ClamAV 1.5.5 (`clamav/clamav:1.5.5_base`, pinned by digest) | Optional Compose overlay; updater and scanner in separate containers |
 | Contracts | OpenAPI, JSON Schema validation, shared TypeScript definitions | Versioned interfaces and cross-language compatibility |
 | Infrastructure | Docker, Docker Compose, NGINX | Reproducible local runtime and ingress |
@@ -349,6 +351,7 @@ agentic-profit-intelligence-platform/
 │   │   └── package.json
 │   └── intelligence/                # Independent Python scaffold
 │       ├── src/profitguard/mock.py   # Deterministic fixture
+│       ├── src/profitguard/rules.py  # Fixed rules that read labelled values
 │       └── pyproject.toml
 ├── packages/
 │   ├── contracts/                    # Shared definitions and generation
@@ -611,7 +614,7 @@ A file can hold up to 2 MiB and 2,000 rows. One error rejects the whole file, an
 
 A reviewer can upload a PDF, PNG or JPEG of up to 10 MiB with "Upload an invoice file". **Use test invoices only:** this is a local demo, not a reviewed production deployment.
 
-The API checks that the content matches the declared type. It refuses empty or damaged files, images over 40 million pixels, and PDFs that are encrypted or contain scripts, attachments or forms. It cannot see inside compressed PDF streams or count pages, so this check does not make a file safe to open. A file that passes is kept privately with a random name, and its SHA-256 goes in the audit log. The upload creates an empty draft and an extraction job. Both wait for a [virus scan](#virus-scanning), so you can type the invoice in meanwhile. Retrying with the same key returns the first upload.
+The API checks that the content matches the declared type. It refuses empty or damaged files, images over 40 million pixels, and PDFs that are encrypted or contain scripts, attachments or forms. It cannot see inside compressed PDF streams or count pages, so this check does not make a file safe to open. The worker counts pages later, in its sandbox. A file that passes is kept privately with a random name, and its SHA-256 goes in the audit log. The upload creates an empty draft and an extraction job. Both wait for a [virus scan](#virus-scanning), so you can type the invoice in meanwhile. Retrying with the same key returns the first upload.
 
 ### Virus scanning
 
@@ -640,7 +643,27 @@ Each upload has a job that reads the file and proposes a draft. A worker talks t
 - **Fail:** a temporary failure is retried once after a delay. After two attempts the job stops and the invoice can be typed in.
 - **Retry safely:** repeating a result with the same operation ID returns the first outcome.
 
-The worker runs in Docker Compose. It claims a job, reads the file under the lease, and runs a LangGraph loop of at most two model calls within 60 seconds: one answer and one repair. The repair hint names only the wrong fields, never their values. The provider is an offline mock that proposes no values, so a person types the invoice in. The worker refuses live or paid AI settings and LangSmith tracing, and it never logs its secret or lease tokens.
+The worker runs in Docker Compose. It claims a job, reads the file under the lease, and runs a LangGraph loop of at most two provider calls within 60 seconds: one answer and one repair. The repair hint names only the wrong fields, never their values. The provider is the [fixed rules](#proposing-values-from-clear-labels) below; no model is called. The worker refuses live or paid AI settings and LangSmith tracing, and it never logs its secret or lease tokens.
+
+#### Reading PDF text
+
+The worker reads the text already inside a PDF with [pypdf](https://pypi.org/project/pypdf/) 7.3.1. Each line gets a page and line ID, such as `p1-l3`, so a proposed value can show where it came from. Photos and scanned PDFs hold no text and need OCR, which does not exist yet, so a person types those in.
+
+A PDF is hostile input, so it is parsed in a separate process that locks itself before it sees the file:
+
+- **No way out:** a Linux seccomp filter allows only computing and the two pipes to the worker. The process cannot open files, use the network or start programs, so it cannot read the worker's secret. If the filter is not active, nothing is parsed.
+- **Limits:** 10 pages, 200,000 characters, 2,000 lines, 512 MB of memory, 15 seconds of CPU and 20 seconds in all. A file over a limit goes to manual entry; text is never cut short silently.
+- **Not trusted:** the worker checks the parser's answer again and removes invisible characters. Logs hold line counts, never text.
+
+#### Proposing values from clear labels
+
+Fixed rules fill in the invoice number, date, currency and total when the file states them next to a clear English label, such as `Invoice No: INV-2041`. They are the baseline that any later model has to beat.
+
+- **No guessing:** a value stays empty when the file gives two different answers, a date like 03/04/2026 that could be March or April, or a bare `$`. Only USD and LKR are recognised, by their codes.
+- **Evidence:** each value names one line of the file. The worker copies the words from that line itself, and refuses a line that does not exist. The API refuses a result with a value that has no line, or a line that has no value.
+- **Review:** the invoice page lists the quoted lines under "Values read from this file". When a person changes a value, its line disappears from the list.
+
+The rules do not read invoice lines, supplier names, taxes or fees. They have been tested on synthetic invoices only, so there is no accuracy figure for real ones.
 
 **A job runs only after its file is scanned clean.** Without the scan overlay, no job runs.
 

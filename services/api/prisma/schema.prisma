@@ -232,6 +232,7 @@ model ManualDraft {
   documentId String         @map("document_id") @db.Uuid
   revision   Int
   payload    Json?
+  evidence   Json?
   createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   document   ManualDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict)
   duplicateDecisions DuplicateDecision[]

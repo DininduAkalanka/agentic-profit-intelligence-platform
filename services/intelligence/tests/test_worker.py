@@ -8,7 +8,9 @@ from typing import Any
 import pytest
 
 from profitguard.extraction import ExtractionRequest, MockProvider
+from profitguard.rules import RulesProvider
 from profitguard.worker import ApiClient, ApiError, process_one, settings_from_env
+from tests.pdf_files import INVOICE, pdf
 
 WORKER_TOKEN = "w" * 43
 LEASE_TOKEN = "L" * 43
@@ -38,7 +40,7 @@ class FakeApi:
         if route == "claim":
             return 200, {"job": self.job}
         if route == "source":
-            return 200, b"%PDF-1.7 synthetic"
+            return 200, INVOICE
         if route == "result":
             return 200, {"state": "needs_review"}
         if route == "failure":
@@ -108,6 +110,7 @@ def test_reads_the_file_under_its_lease_and_proposes_a_draft(
     result = fake.calls[2][1]
     assert result["leaseVersion"] == 1 and result["leaseToken"] == LEASE_TOKEN
     assert result["draft"]["supplierId"] is None and result["draft"]["lines"] == []
+    assert result["evidence"] == []
     printed = capsys.readouterr().out
     assert LEASE_TOKEN not in printed and WORKER_TOKEN not in printed
 
@@ -160,6 +163,54 @@ def test_a_provider_fault_is_a_retryable_failure(
         "failure",
         {**fake.calls[-1][1], "error": "extraction_failed", "retryable": True},
     )
+
+
+def test_gives_the_provider_numbered_lines_and_logs_only_their_count(
+    api: tuple[FakeApi, ApiClient], capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, client = api
+    seen: list[ExtractionRequest] = []
+
+    class Recorder:
+        def extract(self, request: ExtractionRequest, repair: str | None) -> str:
+            seen.append(request)
+            return MockProvider().extract(request, repair)
+
+    assert process_one(client, Recorder(), sleep=no_sleep) == "proposed"
+    assert [line.id for line in seen[0].lines] == ["p1-l1", "p1-l2", "p1-l3", "p2-l1"]
+    printed = capsys.readouterr().out
+    assert '"lines": 4' in printed and "INV-104" not in printed
+
+
+def test_reports_the_fields_the_rules_read_with_the_words_behind_them(
+    api: tuple[FakeApi, ApiClient], capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake, client = api
+    assert process_one(client, RulesProvider(), sleep=no_sleep) == "proposed"
+    result = fake.calls[-1][1]
+    assert (result["draft"]["currency"], result["draft"]["total"]) == ("USD", "62.50")
+    assert {
+        "field": "total",
+        "lineId": "p2-l1",
+        "text": "Total USD 62.50",
+    } in result["evidence"]
+    assert "62.50" not in capsys.readouterr().out
+
+
+def test_sends_a_file_it_cannot_read_to_manual_entry_without_asking_the_provider(
+    api: tuple[FakeApi, ApiClient],
+) -> None:
+    fake, client = api
+    fake.answers["source"] = [(200, pdf([[(72, 720, "Page")]] * 11))]
+
+    class Never:
+        def extract(self, request: ExtractionRequest, repair: str | None) -> str:
+            raise AssertionError("the provider must not see a refused file")
+
+    assert process_one(client, Never(), sleep=no_sleep) == "failed"
+    route, body = fake.calls[-1]
+    assert route == "failure"
+    assert (body["error"], body["retryable"]) == ("unsupported_document", False)
 
 
 def test_does_not_follow_a_redirect(api: tuple[FakeApi, ApiClient]) -> None:

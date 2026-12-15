@@ -1,4 +1,382 @@
 {
+  "validResults": [
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": null,
+        "lines": []
+      },
+      "evidence": []
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      },
+      "evidence": [
+        {
+          "field": "total",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": "SYN-100",
+        "date": "2026-11-03",
+        "currency": "LKR",
+        "freightBasis": "excluded",
+        "headerDiscount": "0",
+        "fees": "1.5",
+        "total": "11.50",
+        "lines": [
+          {
+            "productId": null,
+            "quantity": "2.5",
+            "unit": "kg",
+            "subtotal": "10.00",
+            "lineDiscount": null,
+            "discountEligible": null,
+            "tax": "0.80",
+            "taxTreatment": "recoverable"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "field": "invoiceNumber",
+          "lineId": "p10-l2000",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "date",
+          "lineId": "p10-l2000",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "currency",
+          "lineId": "p10-l2000",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "freightBasis",
+          "lineId": "p10-l2000",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "headerDiscount",
+          "lineId": "p10-l2000",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "fees",
+          "lineId": "p10-l2000",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "total",
+          "lineId": "p10-l2000",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "lines.0",
+          "lineId": "p10-l2000",
+          "text": "Total: 11.50"
+        }
+      ]
+    }
+  ],
+  "invalidResults": [
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      },
+      "evidence": []
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": null,
+        "lines": []
+      },
+      "evidence": [
+        {
+          "field": "total",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      },
+      "evidence": [
+        {
+          "field": "fees",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      },
+      "evidence": [
+        {
+          "field": "total",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "total",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": "SYN-100",
+        "date": "2026-11-03",
+        "currency": "LKR",
+        "freightBasis": "excluded",
+        "headerDiscount": "0",
+        "fees": "1.5",
+        "total": "11.50",
+        "lines": [
+          {
+            "productId": null,
+            "quantity": "2.5",
+            "unit": "kg",
+            "subtotal": "10.00",
+            "lineDiscount": null,
+            "discountEligible": null,
+            "tax": "0.80",
+            "taxTreatment": "recoverable"
+          }
+        ]
+      },
+      "evidence": [
+        {
+          "field": "invoiceNumber",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "date",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "currency",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "freightBasis",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "headerDiscount",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "fees",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        },
+        {
+          "field": "total",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50"
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      },
+      "evidence": [
+        {
+          "field": "total",
+          "lineId": "p11-l1",
+          "text": "Total: 11.50"
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      },
+      "evidence": [
+        {
+          "field": "total",
+          "lineId": "p1-l0",
+          "text": "Total: 11.50"
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      },
+      "evidence": [
+        {
+          "field": "total",
+          "lineId": "p1-l1",
+          "text": ""
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      },
+      "evidence": [
+        {
+          "field": "total",
+          "lineId": "p1-l1",
+          "text": "a\u0000b"
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      },
+      "evidence": [
+        {
+          "field": "total",
+          "lineId": "p1-l1",
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      },
+      "evidence": [
+        {
+          "field": "total",
+          "lineId": "p1-l1",
+          "text": "Total: 11.50",
+          "confidence": 0.9
+        }
+      ]
+    },
+    {
+      "draft": {
+        "supplierId": null,
+        "invoiceNumber": null,
+        "date": null,
+        "currency": null,
+        "freightBasis": null,
+        "headerDiscount": null,
+        "fees": null,
+        "total": "11.50",
+        "lines": []
+      }
+    }
+  ],
   "valid": [
     {
       "supplierId": null,

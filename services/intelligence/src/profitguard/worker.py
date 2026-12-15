@@ -18,13 +18,16 @@ from collections.abc import Callable, Mapping
 from typing import Any, cast
 from urllib.parse import urlsplit
 
+from profitguard.document import DocumentError, SourceLine, read_document
 from profitguard.extraction import (
+    ATTEMPT_SECONDS,
     ExtractionRequest,
-    MockProvider,
+    ExtractionResult,
     Provider,
     run_extraction,
 )
 from profitguard.mock import check_settings
+from profitguard.rules import RulesProvider
 
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
 HEARTBEAT_SECONDS = 30.0
@@ -133,6 +136,7 @@ def process_one(
     *,
     heartbeat_seconds: float = HEARTBEAT_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
+    read: Callable[[str, bytes], tuple[SourceLine, ...]] = read_document,
 ) -> str:
     """Handle at most one job. Returns idle, proposed, failed, queued or lost."""
     claim = client.claim()
@@ -158,14 +162,23 @@ def process_one(
     beater.start()
     try:
         source = client.source(job_id, lease)
-        request = ExtractionRequest(
-            job_id=job_id, media_type=str(claim["mediaType"]), size=len(source)
-        )
-        del source
+        media_type = str(claim["mediaType"])
         operation = str(uuid.uuid4())
+        # Parsing and extraction share one time budget.
+        deadline = time.monotonic() + ATTEMPT_SECONDS
         try:
-            result = run_extraction(provider, request)
-        except Exception as error:  # noqa: BLE001 - any provider fault is a retryable extraction failure
+            lines = read(media_type, source)
+            # Counts only: the text itself is never logged.
+            log("document_read", jobId=job_id, lines=len(lines))
+            request = ExtractionRequest(
+                job_id=job_id, media_type=media_type, size=len(source), lines=lines
+            )
+            del source
+            result = run_extraction(provider, request, deadline=deadline)
+        except DocumentError as error:
+            log("document_refused", jobId=job_id, reason=error.reason)
+            result = ExtractionResult(proposal=None, error=error.code, calls=0)
+        except Exception as error:  # noqa: BLE001 - any parser or provider fault is a retryable extraction failure
             log("extraction_error", jobId=job_id, kind=type(error).__name__)
             body = {
                 **lease,
@@ -178,10 +191,10 @@ def process_one(
         if lost.is_set():
             return "lost"
         if result.proposal is not None:
-            draft = result.proposal.model_dump(mode="json")
+            proposed = result.proposal.model_dump(mode="json")
             state = _report(
                 lambda: client.result(
-                    job_id, {**lease, "operationId": operation, "draft": draft}
+                    job_id, {**lease, "operationId": operation, **proposed}
                 ),
                 sleep,
             )
@@ -190,6 +203,7 @@ def process_one(
                 "job_proposed" if state == "needs_review" else "job_failed",
                 jobId=job_id,
                 calls=result.calls,
+                fields=len(result.proposal.evidence),
                 state=state,
             )
             return "proposed" if state == "needs_review" else "failed"
@@ -232,7 +246,7 @@ def settings_from_env(env: Mapping[str, str]) -> tuple[str, str]:
 def main() -> None:
     base_url, token = settings_from_env(os.environ)
     client = ApiClient(base_url, token)
-    provider = MockProvider()
+    provider = RulesProvider()
     stop = threading.Event()
 
     def request_stop(signum: int, frame: object) -> None:
@@ -241,7 +255,7 @@ def main() -> None:
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     idle = 2.0
-    log("worker_started", mode="mock")
+    log("worker_started", mode="mock", reader="rules")
     while not stop.is_set():
         try:
             outcome = process_one(client, provider)

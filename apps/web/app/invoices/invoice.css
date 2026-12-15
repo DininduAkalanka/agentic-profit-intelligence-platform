@@ -105,3 +105,8 @@
 .invoice-figures dd > button { color: var(--pine); }
 .invoice-catalog h3 { font-size: 15px; margin-top: 16px; }
 .invoice-overview-stale { margin: 10px 0 0; }
+.invoice-source h3 { margin: 12px 0 4px; font-size: 14px; }
+.invoice-source dl { margin: 0; font-size: 14px; }
+.invoice-source dl > div { border-top: 1px solid var(--line); padding: 6px 0; }
+.invoice-source dt { color: var(--muted); font-size: 13px; }
+.invoice-source dd { margin: 2px 0 0; overflow-wrap: anywhere; }

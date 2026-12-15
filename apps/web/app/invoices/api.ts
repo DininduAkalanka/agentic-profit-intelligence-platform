@@ -62,7 +62,11 @@ export type Duplicate = {
   distinctReason: string | null;
 };
 
+// The words in the uploaded file behind a value that was read automatically.
+export type Evidence = { field: string; lineId: string; text: string };
+
 export type Invoice = Summary & {
+  evidence?: Evidence[];
   duplicates?: Duplicate[];
   draft: Draft | null;
   approvedDraft: Draft | null;

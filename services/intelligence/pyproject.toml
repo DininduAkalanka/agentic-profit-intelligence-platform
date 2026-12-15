@@ -5,6 +5,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "langgraph==1.2.25",
     "pydantic==2.14.4",
+    "pypdf==7.3.1",
 ]
 
 [dependency-groups]
@@ -15,9 +16,11 @@ package = false
 # Resolve only releases published before this date, so a brand-new upload cannot enter the lock unreviewed.
 # Move it forward deliberately when upgrading, then review the lock diff.
 exclude-newer = "2026-12-02T00:00:00Z"
+# 7.3.1 limits the work a hostile font table can cause during text extraction.
+exclude-newer-package = { pypdf = "2026-12-09T00:00:00Z" }
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]
 
 [tool.ruff]
@@ -27,4 +30,4 @@ target-version = "py312"
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
 include = ["src", "tests"]
-extraPaths = ["src"]
+extraPaths = ["src", "."]

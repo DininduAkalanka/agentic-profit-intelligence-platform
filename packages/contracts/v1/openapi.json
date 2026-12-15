@@ -5920,6 +5920,35 @@
             ],
             "additionalProperties": false
           },
+          "evidence": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "pattern": "^(?:invoiceNumber|date|currency|freightBasis|headerDiscount|fees|total|lines\\.(?:0|[1-9][0-9]?))$"
+                },
+                "lineId": {
+                  "type": "string",
+                  "pattern": "^p(?:[1-9]|10)-l[1-9][0-9]{0,3}$"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000,
+                  "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
+                }
+              },
+              "required": [
+                "field",
+                "lineId",
+                "text"
+              ],
+              "additionalProperties": false
+            }
+          },
           "duplicates": {
             "default": [],
             "type": "array",
@@ -6002,6 +6031,7 @@
           "draft",
           "approvedDraft",
           "validation",
+          "evidence",
           "duplicates"
         ],
         "additionalProperties": false
@@ -8146,13 +8176,43 @@
               "lines"
             ],
             "additionalProperties": false
+          },
+          "evidence": {
+            "maxItems": 107,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "pattern": "^(?:invoiceNumber|date|currency|freightBasis|headerDiscount|fees|total|lines\\.(?:0|[1-9][0-9]?))$"
+                },
+                "lineId": {
+                  "type": "string",
+                  "pattern": "^p(?:[1-9]|10)-l[1-9][0-9]{0,3}$"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000,
+                  "pattern": "^[^\\p{Cc}\\p{Cs}]+$"
+                }
+              },
+              "required": [
+                "field",
+                "lineId",
+                "text"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
           "leaseVersion",
           "leaseToken",
           "operationId",
-          "draft"
+          "draft",
+          "evidence"
         ],
         "additionalProperties": false
       },

@@ -7,7 +7,31 @@ const full = { supplierId: null, invoiceNumber: 'SYN-100', date: '2026-11-03', c
 const unknown = { supplierId: null, invoiceNumber: null, date: null, currency: null, freightBasis: null, headerDiscount: null,
   fees: null, total: null, lines: [] };
 
+const words = (field: string, lineId = 'p1-l1', text = 'Total: 11.50') => ({ field, lineId, text });
+const totalOnly = { ...unknown, total: '11.50' };
+const everyField = ['invoiceNumber', 'date', 'currency', 'freightBasis', 'headerDiscount', 'fees', 'total', 'lines.0'];
+
 export const proposalVectors = {
+  // A worker's result: the draft, and one quoted line for every value it states.
+  validResults: [
+    { draft: unknown, evidence: [] },
+    { draft: totalOnly, evidence: [words('total')] },
+    { draft: full, evidence: everyField.map(field => words(field, 'p10-l2000')) },
+  ],
+  invalidResults: [
+    { draft: totalOnly, evidence: [] },
+    { draft: unknown, evidence: [words('total')] },
+    { draft: totalOnly, evidence: [words('fees')] },
+    { draft: totalOnly, evidence: [words('total'), words('total')] },
+    { draft: full, evidence: everyField.slice(0, -1).map(field => words(field)) },
+    { draft: totalOnly, evidence: [words('total', 'p11-l1')] },
+    { draft: totalOnly, evidence: [words('total', 'p1-l0')] },
+    { draft: totalOnly, evidence: [words('total', 'p1-l1', '')] },
+    { draft: totalOnly, evidence: [words('total', 'p1-l1', 'a\u0000b')] },
+    { draft: totalOnly, evidence: [words('total', 'p1-l1', 'x'.repeat(1001))] },
+    { draft: totalOnly, evidence: [{ ...words('total'), confidence: 0.9 }] },
+    { draft: totalOnly },
+  ],
   valid: [unknown, full, { ...full, lines: [{ ...line, mappingId: null }] }],
   invalid: [
     { ...full, supplierId: '00000000-0000-4000-8000-000000000001' },

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { id } from './tenancy.ts';
 
 // An invoice file is a PDF, PNG or JPEG of at most 10 MiB. FR-02 also caps a PDF at ten pages,
-// which only the sandboxed parser can count; until then the virus scan is the only check before the file is read.
+// which only the worker's sandboxed parser can count: a longer one fails its job and is typed in by hand.
 export const maxSourceBytes = 10 * 1024 * 1024;
 export const sourceTypes = ['application/pdf', 'image/png', 'image/jpeg'] as const;
 export const sourceType = z.enum(sourceTypes);
