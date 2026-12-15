@@ -23,7 +23,7 @@ export const proposal = draftInput.refine(draft => draft.supplierId === null && 
 
 export const resultInput = leaseInput.extend({ operationId: id, draft: proposal });
 export const failureInput = leaseInput.extend({ operationId: id,
-  error: jobError.exclude(['lease_expired', 'document_changed']), retryable: z.boolean() });
+  error: jobError.exclude(['lease_expired', 'document_changed', 'source_infected', 'scan_failed']), retryable: z.boolean() });
 export const jobOutcome = z.strictObject({ state: jobState });
 export const jobSchemas = { LeaseInput: leaseInput, ClaimResult: claimResult, LeaseRenewal: renewed, JobResult: resultInput,
   JobFailure: failureInput, JobOutcome: jobOutcome };

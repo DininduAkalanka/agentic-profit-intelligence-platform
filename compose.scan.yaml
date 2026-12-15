@@ -1,0 +1,54 @@
+# Virus scanning with ClamAV, added on top of compose.tenancy.yaml:
+#   docker compose -f compose.yaml -f compose.tenancy.yaml -f compose.scan.yaml up --build -d
+# The first start downloads about 100 MB of virus definitions from ClamAV's servers. Without this file, uploads
+# simply wait for a scan. Not used in CI, so definitions are not downloaded on every run.
+x-clamav: &clamav
+  image: clamav/clamav:1.5.5_base@sha256:ee425afd8686954aa1cb6588d92d38ede7b26323e8a1c16b4a9fa1d05032463a
+  user: "100:101"
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  api:
+    environment:
+      CLAMD_ADDRESS: clamav:3310
+    networks: [scan]
+  # Downloads signatures. Internet only: it cannot reach the API, the database or the scanner.
+  clamav-update:
+    <<: *clamav
+    entrypoint: ["freshclam", "--daemon", "--stdout", "--config-file=/etc/profitguard/freshclam.conf"]
+    tmpfs: [/tmp]
+    networks: [updates]
+    volumes:
+      - clamav-signatures:/var/lib/clamav
+      - ./infrastructure/docker/clamav/freshclam.conf:/etc/profitguard/freshclam.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "ls /var/lib/clamav/main.c?d /var/lib/clamav/daily.c?d /var/lib/clamav/bytecode.c?d"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+  # Scans the bytes the API sends. No internet and no file store; the signatures are read-only.
+  clamav:
+    <<: *clamav
+    entrypoint: ["clamd", "--config-file=/etc/profitguard/clamd.conf"]
+    tmpfs: ["/tmp:size=64m"]
+    networks: [scan]
+    volumes:
+      - clamav-signatures:/var/lib/clamav:ro
+      - ./infrastructure/docker/clamav/clamd.conf:/etc/profitguard/clamd.conf:ro
+    depends_on:
+      clamav-update: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "[ \"$$(echo PING | nc -w 3 127.0.0.1 3310)\" = PONG ]"]
+      interval: 10s
+      timeout: 5s
+      start_period: 300s
+      retries: 6
+networks:
+  scan:
+    internal: true
+  updates: {}
+volumes:
+  clamav-signatures:

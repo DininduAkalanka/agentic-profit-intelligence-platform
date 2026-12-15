@@ -5236,7 +5236,9 @@
                     "type": "string",
                     "enum": [
                       "pending",
-                      "clean"
+                      "clean",
+                      "infected",
+                      "failed"
                     ]
                   },
                   "jobId": {
@@ -5266,7 +5268,9 @@
                           "lease_expired",
                           "document_changed",
                           "source_unavailable",
-                          "unsupported_document"
+                          "unsupported_document",
+                          "source_infected",
+                          "scan_failed"
                         ]
                       },
                       {
@@ -6082,7 +6086,9 @@
                           "type": "string",
                           "enum": [
                             "pending",
-                            "clean"
+                            "clean",
+                            "infected",
+                            "failed"
                           ]
                         },
                         "jobId": {
@@ -6112,7 +6118,9 @@
                                 "lease_expired",
                                 "document_changed",
                                 "source_unavailable",
-                                "unsupported_document"
+                                "unsupported_document",
+                                "source_infected",
+                                "scan_failed"
                               ]
                             },
                             {
@@ -7566,7 +7574,9 @@
             "type": "string",
             "enum": [
               "pending",
-              "clean"
+              "clean",
+              "infected",
+              "failed"
             ]
           },
           "jobId": {
@@ -7596,7 +7606,9 @@
                   "lease_expired",
                   "document_changed",
                   "source_unavailable",
-                  "unsupported_document"
+                  "unsupported_document",
+                  "source_infected",
+                  "scan_failed"
                 ]
               },
               {
@@ -7657,7 +7669,9 @@
                 "type": "string",
                 "enum": [
                   "pending",
-                  "clean"
+                  "clean",
+                  "infected",
+                  "failed"
                 ]
               },
               "jobId": {
@@ -7687,7 +7701,9 @@
                       "lease_expired",
                       "document_changed",
                       "source_unavailable",
-                      "unsupported_document"
+                      "unsupported_document",
+                      "source_infected",
+                      "scan_failed"
                     ]
                   },
                   {

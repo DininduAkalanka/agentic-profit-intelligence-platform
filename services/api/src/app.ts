@@ -13,6 +13,8 @@ import { SOURCES } from './sources/token.js';
 import type { SourceStore } from './sources/store.js';
 import { JobController } from './jobs/controller.js';
 import { WORKERS, type WorkerSecret } from './jobs/worker.js';
+import { SCANS, ScanService } from './scans/service.js';
+import type { ScanSettings } from './scans/scanner.js';
 
 @Controller('health')
 class HealthController {
@@ -34,9 +36,9 @@ class HealthController {
 class AppModule {}
 
 // Uploads stay off unless a private store is given (SOURCE_STORAGE_DIR in main.ts), and the internal worker routes
-// unless a worker secret is (WORKER_TOKEN_FILE).
+// unless a worker secret is (WORKER_TOKEN_FILE). Files are scanned only when a ClamAV daemon is given (CLAMD_ADDRESS).
 export async function createApp(settings?: TenantSettings, store: SourceStore | null = null,
-  worker: WorkerSecret = { hash: null }): Promise<NestFastifyApplication> {
+  worker: WorkerSecret = { hash: null }, scan: ScanSettings | null = null): Promise<NestFastifyApplication> {
   const adapter = new FastifyAdapter({ logger: false, bodyLimit: 64 * 1024, frameworkErrors: sendProblem });
   adapter.getInstance().addHook('onRequest', async (request, reply) => {
     if (request.url !== '/api/v1/health') reply.header('Cache-Control', 'private, no-store');
@@ -51,7 +53,7 @@ export async function createApp(settings?: TenantSettings, store: SourceStore | 
   adapter.getInstance().addContentTypeParser([...sourceTypes], { parseAs: 'buffer', bodyLimit: maxSourceBytes },
     async (_request: unknown, body: Buffer) => body);
   const module = { module: AppModule, providers: [{ provide: TENANCY, useValue: new TenantAccess(settings) }, { provide: SOURCES, useValue: { store } },
-    { provide: WORKERS, useValue: worker }] };
+    { provide: WORKERS, useValue: worker }, { provide: SCANS, useValue: { scan } }, ScanService] };
   const app = await NestFactory.create<NestFastifyApplication>(module, adapter, {
     logger: false, abortOnError: false,
   });

@@ -67,4 +67,11 @@ describe('job progress', () => {
     expect(jobLabel({ ...source, job: 'needs_review' })).toMatch(/Check every proposed value/);
     expect(jobLabel({ ...source, job: 'failed' })).toMatch(/Type the invoice in/);
   });
+
+  it('says when the virus scan blocked a file or could not check it', () => {
+    const source = { mediaType: 'application/pdf' as const, bytes: 1, sha256: '0'.repeat(64), jobId: 'j', job: 'failed' as const };
+    expect(jobLabel({ ...source, scan: 'infected' })).toMatch(/virus scan flagged this file, so it will never be opened/);
+    expect(jobLabel({ ...source, scan: 'failed' })).toMatch(/could not check this file.*Type the invoice in/);
+    expect(jobLabel({ ...source, scan: 'pending', job: 'awaiting_scan' })).toMatch(/Waiting for a virus scan/);
+  });
 });

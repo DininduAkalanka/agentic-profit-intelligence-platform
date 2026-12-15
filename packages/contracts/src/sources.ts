@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { id } from './tenancy.ts';
 
 // An invoice file is a PDF, PNG or JPEG of at most 10 MiB. FR-02 also caps a PDF at ten pages,
-// which only the sandboxed parser can count, so the file waits for that check and a virus scan.
+// which only the sandboxed parser can count; until then the virus scan is the only check before the file is read.
 export const maxSourceBytes = 10 * 1024 * 1024;
 export const sourceTypes = ['application/pdf', 'image/png', 'image/jpeg'] as const;
 export const sourceType = z.enum(sourceTypes);
@@ -12,14 +12,15 @@ export type SourceType = z.infer<typeof sourceType>;
 // proposed draft to a person or fails. A failed or unread file can always be typed in by hand.
 export const jobState = z.enum(['awaiting_scan', 'queued', 'extracting', 'needs_review', 'failed']);
 export const jobError = z.enum(['extraction_failed', 'timeout', 'malformed_result', 'lease_expired', 'document_changed',
-  'source_unavailable', 'unsupported_document']);
+  'source_unavailable', 'unsupported_document', 'source_infected', 'scan_failed']);
 
 export const sourceSummary = z.strictObject({
   mediaType: sourceType,
   bytes: z.number().int().min(1).max(maxSourceBytes),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  // Nothing reads a file before it is scanned clean, and no scanner is set up yet.
-  scan: z.enum(['pending', 'clean']),
+  // Nothing reads a file before ClamAV finds it clean. An infected file is never read; one that could not be
+  // scanned after three attempts is typed in by hand.
+  scan: z.enum(['pending', 'clean', 'infected', 'failed']),
   jobId: id,
   job: jobState,
   jobError: jobError.nullable().default(null),
