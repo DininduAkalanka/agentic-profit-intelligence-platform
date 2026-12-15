@@ -44,13 +44,13 @@ function user(method: 'GET' | 'POST' | 'PUT', path: string, body?: object, key?:
     headers: { authorization: reviewer, ...(key ? { 'idempotency-key': key } : {}) } });
 }
 
-// Upload a synthetic file, then play the scanner: mark it clean and queue its job, as only a scanner may.
+// Upload a synthetic file, then stand in for the scanner (tested in scans.integration): mark it clean and queue its job.
 async function queuedUpload(bytes = pdf()) {
   const upload = await app.inject({ method: 'POST', url: '/api/v1/tenants/' + tenant + '/documents', payload: bytes,
     headers: { authorization: reviewer, 'content-type': 'application/pdf', 'idempotency-key': randomUUID() } });
   expect(upload.statusCode).toBe(202);
   const { documentId, source } = upload.json<{ documentId: string; source: { jobId: string } }>();
-  await fixture.query("UPDATE source_files SET scan_state='clean' WHERE document_id=$1", [documentId]);
+  await fixture.query("UPDATE source_files SET scan_state='clean', scanned_at=now(), scan_engine='ClamAV test' WHERE document_id=$1", [documentId]);
   await fixture.query("UPDATE jobs SET state='queued' WHERE id=$1", [source.jobId]);
   return { documentId, jobId: source.jobId };
 }

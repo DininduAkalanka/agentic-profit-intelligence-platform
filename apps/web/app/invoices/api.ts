@@ -54,7 +54,7 @@ export type Summary = {
 export type SourceType = 'application/pdf' | 'image/png' | 'image/jpeg';
 // An uploaded file. It waits for a virus scan, and nothing reads it before then.
 export type JobState = 'awaiting_scan' | 'queued' | 'extracting' | 'needs_review' | 'failed';
-export type Source = { mediaType: SourceType; bytes: number; sha256: string; scan: 'pending' | 'clean'; jobId: string; job: JobState;
+export type Source = { mediaType: SourceType; bytes: number; sha256: string; scan: 'pending' | 'clean' | 'infected' | 'failed'; jobId: string; job: JobState;
   jobError?: string | null };
 
 export type Duplicate = {

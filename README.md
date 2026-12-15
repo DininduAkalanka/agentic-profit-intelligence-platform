@@ -75,8 +75,9 @@ The platform focuses on purchase-cost intelligence and decision support. It is n
 | Supplier, product, unit mapping and invoice revision entities | Defined in Prisma schema; schema presence does not imply a complete CRUD API |
 | Manual invoice entry, approval, rejection and amendments | T04 local browser and API workflow |
 | Approved invoice CSV export | T05 local owner/admin API, with audit and cursor pagination |
-| Invoice file upload (PDF, PNG, JPEG) | T05 local private storage for synthetic files; files wait for a virus scan and are not read |
-| Durable extraction jobs and internal worker API | T08 leases, fencing, retries and replay; closed until a virus scanner marks files clean |
+| Invoice file upload (PDF, PNG, JPEG) | T05 local private storage for synthetic files; read only after a virus scan finds them clean |
+| Virus scanning (ClamAV) | Opt-in `compose.scan.yaml`; the API streams each file to an isolated ClamAV daemon and records the verdict |
+| Durable extraction jobs and internal worker API | T08 leases, fencing, retries and replay; a job runs only after its file is scanned clean |
 | Extraction worker (LangGraph, offline mock) | T08 — Python worker in Compose; reads only through the API and proposes drafts for review |
 | OCR and live model extraction | Planned (T09 OCR, T10 live model after approval) |
 | Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
@@ -137,7 +138,7 @@ flowchart TB
     A -.->|Shared definitions| C
 ```
 
-The base stack does not require PostgreSQL or the Python container. The overlay enables tenant persistence and starts the extraction worker. The worker shares a private network with the API only, so it cannot reach the database, the web app or the internet.
+The base stack does not require PostgreSQL or the Python container. The overlay enables tenant persistence and starts the extraction worker. The worker shares a private network with the API only, so it cannot reach the database, the web app or the internet. The optional scan overlay adds ClamAV; see [Virus scanning](#virus-scanning).
 
 ### Frontend architecture
 
@@ -324,6 +325,7 @@ Versions below are drawn from repository manifests, not recommendations to insta
 | Validation and identity | Zod 4.6.7, jose 6.2.19 | Runtime validation and token handling |
 | Persistence | PostgreSQL, Prisma 7.10.1, adapter-pg | Relational data and migrations |
 | Extraction worker | Python 3.12, Pydantic 2.14.4, LangGraph 1.2.25, uv | Offline mock extraction under the API's job leases; dependency releases capped by date in `uv.lock` |
+| Virus scanning | ClamAV 1.5.5 (`clamav/clamav:1.5.5_base`, pinned by digest) | Optional Compose overlay; updater and scanner in separate containers |
 | Contracts | OpenAPI, JSON Schema validation, shared TypeScript definitions | Versioned interfaces and cross-language compatibility |
 | Infrastructure | Docker, Docker Compose, NGINX | Reproducible local runtime and ingress |
 | Quality | ESLint, TypeScript, Vitest, Playwright, pytest, Ruff, Pyright | Static, unit, integration and browser checks |
@@ -358,6 +360,7 @@ agentic-profit-intelligence-platform/
 ├── tests/                            # Workspace-level checks
 ├── compose.yaml                      # Base demo
 ├── compose.tenancy.yaml              # Optional persistence and identity overlay
+├── compose.scan.yaml                 # Optional ClamAV virus scanning overlay
 ├── package.json                      # Workspace commands and pinned toolchain
 ├── pnpm-lock.yaml
 ├── pnpm-workspace.yaml
@@ -484,8 +487,10 @@ The fixture returns a synthetic invoice identifier and a null due date. It rejec
 | `DATABASE_URL_FILE` | Runtime DB connection supplied via local Compose secret |
 | `MIGRATION_DATABASE_URL_FILE` | Separate migration credential file |
 | `AUTH_ISSUER`, `AUTH_AUDIENCE`, `AUTH_PUBLIC_JWKS_FILE` | Local identity verification configuration |
-| `WORKER_TOKEN_FILE` | Secret the extraction worker presents. Unset, the internal job routes answer 404. Not set in Compose until a worker exists |
+| `WORKER_TOKEN_FILE` | Secret the extraction worker presents. Unset, the internal job routes answer 404 |
 | `SOURCE_STORAGE_DIR` | Absolute path of the private folder for uploaded invoice files. Unset, the API refuses files with 503 |
+| `CLAMD_ADDRESS` | ClamAV daemon as `host:port`. Unset, uploaded files wait for a scan and nothing reads them |
+| `SCAN_MAX_SIGNATURE_AGE_HOURS` | Oldest virus definitions the API will scan with, 1 to 168 hours. Default 72; older definitions pause scanning |
 | `AI_MODE=mock` | Only supported Python fixture mode |
 | `ALLOW_LIVE_AI=false`, `ALLOW_PAID_USAGE=false` | Preserve offline mock-only behavior |
 
@@ -549,7 +554,7 @@ Before live inference or production deployment, require authorization-negative t
 - Tenant-aware keys protect relational boundaries; membership and invitation operations use verified identity, with membership changes documented as transactionally audited. Removing or demoting an inviter cancels their pending invitations in the same transaction.
 - Invitation acceptance is constrained to the verified recipient email; token hashes and expiration are part of the model.
 - Python mock mode explicitly rejects live or paid inference settings.
-- Uploaded invoice files are checked for their real type, size and risky PDF features, then kept in a volume that only the API user can read. Nothing serves, opens or parses them, and no virus scanner is set up yet.
+- Uploaded invoice files are checked for their real type, size and risky PDF features, then kept in a volume that only the API user can read. Nothing serves them, and nothing reads them until ClamAV finds them clean.
 
 These controls are local engineering foundations, not a certification or an independently verified production security assessment.
 
@@ -604,9 +609,26 @@ A file can hold up to 2 MiB and 2,000 rows. One error rejects the whole file, an
 
 ### Upload invoice files
 
-A reviewer can upload a PDF, PNG or JPEG of up to 10 MiB with "Upload an invoice file". **Use test invoices only:** virus scanning is not set up yet.
+A reviewer can upload a PDF, PNG or JPEG of up to 10 MiB with "Upload an invoice file". **Use test invoices only:** this is a local demo, not a reviewed production deployment.
 
-The API checks that the content matches the declared type. It refuses empty or damaged files, images over 40 million pixels, and PDFs that are encrypted or contain scripts, attachments or forms. It cannot see inside compressed PDF streams or count pages, so this check does not make a file safe to open. A file that passes is kept privately with a random name, and its SHA-256 goes in the audit log. The upload creates an empty draft and an extraction job. Both wait for a virus scan, so you can type the invoice in meanwhile. Retrying with the same key returns the first upload.
+The API checks that the content matches the declared type. It refuses empty or damaged files, images over 40 million pixels, and PDFs that are encrypted or contain scripts, attachments or forms. It cannot see inside compressed PDF streams or count pages, so this check does not make a file safe to open. A file that passes is kept privately with a random name, and its SHA-256 goes in the audit log. The upload creates an empty draft and an extraction job. Both wait for a [virus scan](#virus-scanning), so you can type the invoice in meanwhile. Retrying with the same key returns the first upload.
+
+### Virus scanning
+
+Uploaded files are scanned by [ClamAV](https://www.clamav.net/) 1.5.5, pinned by image digest. Start it with the scan overlay:
+
+```bash
+docker compose -f compose.yaml -f compose.tenancy.yaml -f compose.scan.yaml up --build -d
+```
+
+The first start downloads about 100 MB of virus definitions from ClamAV's servers. The scanner needs about 1 GB of memory. Nothing about your invoices leaves the machine.
+
+- **Two containers:** `clamav-update` downloads definitions and can reach only the internet. `clamav` scans and has no internet, no database and no file store. It reads the definitions read-only. Both run as a non-root user on a read-only filesystem.
+- **The API is still the only writer:** it leases one waiting file, streams its bytes to ClamAV and records the verdict. Several API processes share the queue safely.
+- **Clean:** the extraction job is queued. **Infected:** the file is blocked for good, its job fails, and the audit log records the signature name. **Scanner error:** retried after a delay; after three attempts the invoice is typed in by hand. Anything other than an exact clean reply counts as an error.
+- **Pauses rather than guesses:** if ClamAV is down or its definitions are older than `SCAN_MAX_SIGNATURE_AGE_HOURS`, nothing is scanned and files keep waiting.
+
+The scanner container can open a connection to the API port, because Docker networks are not one-way. It holds no credentials, and every API route needs a login or the worker secret. CI never starts ClamAV, so definitions are not downloaded on every run.
 
 ### Extraction jobs
 
@@ -620,7 +642,7 @@ Each upload has a job that reads the file and proposes a draft. A worker talks t
 
 The worker runs in Docker Compose. It claims a job, reads the file under the lease, and runs a LangGraph loop of at most two model calls within 60 seconds: one answer and one repair. The repair hint names only the wrong fields, never their values. The provider is an offline mock that proposes no values, so a person types the invoice in. The worker refuses live or paid AI settings and LangSmith tracing, and it never logs its secret or lease tokens.
 
-**A job runs only after its file is scanned clean, and there is no scanner yet.** So no job runs in the app today. The tests stand in for a scanner with synthetic files.
+**A job runs only after its file is scanned clean.** Without the scan overlay, no job runs.
 
 Files cannot be deleted yet. If the API stops between storing a file and recording it, the file stays on disk with no record, and nothing reads it.
 
@@ -672,4 +694,4 @@ A root license was not present in the reviewed public root listing. Public repos
 
 ---
 
-**Source of truth:** [Repository](https://github.com/DininduAkalanka/agentic-profit-intelligence-platform) · [Workspace manifest](package.json) · [Base Compose](compose.yaml) · [Tenancy overlay](compose.tenancy.yaml) · [API contract](packages/contracts/v1/openapi.json) · [Data model](services/api/prisma/schema.prisma) · [Financial domain](packages/financial-domain/src/index.ts) · [Python manifest](services/intelligence/pyproject.toml).
+**Source of truth:** [Repository](https://github.com/DininduAkalanka/agentic-profit-intelligence-platform) · [Workspace manifest](package.json) · [Base Compose](compose.yaml) · [Tenancy overlay](compose.tenancy.yaml) · [Scan overlay](compose.scan.yaml) · [API contract](packages/contracts/v1/openapi.json) · [Data model](services/api/prisma/schema.prisma) · [Financial domain](packages/financial-domain/src/index.ts) · [Python manifest](services/intelligence/pyproject.toml).

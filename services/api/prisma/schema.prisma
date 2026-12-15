@@ -297,6 +297,13 @@ model SourceFile {
   bytes      Int
   sha256     String         @db.Char(64)
   scanState  String         @default("pending") @map("scan_state")
+  scanAttempts Int         @default(0) @map("scan_attempts")
+  scanVersion BigInt       @default(0) @map("scan_version")
+  scanUntil  DateTime?      @map("scan_until") @db.Timestamptz(3)
+  // Set by PostgreSQL, not the API clock: scan claims compare it with the database clock.
+  scanAfter  DateTime       @default(dbgenerated("now()")) @map("scan_after") @db.Timestamptz(3)
+  scannedAt  DateTime?      @map("scanned_at") @db.Timestamptz(3)
+  scanEngine String?        @map("scan_engine")
   uploadedBy String         @map("uploaded_by") @db.Uuid
   createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   document   ManualDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict)
@@ -318,7 +325,8 @@ model Job {
   leaseVersion BigInt   @default(0) @map("lease_version")
   leaseHash  String?    @map("lease_hash") @db.Char(64)
   leaseUntil DateTime?  @map("lease_until") @db.Timestamptz(3)
-  availableAt DateTime  @default(now()) @map("available_at") @db.Timestamptz(3)
+  // Set by PostgreSQL, not the API clock: claims compare it with the database clock.
+  availableAt DateTime  @default(dbgenerated("now()")) @map("available_at") @db.Timestamptz(3)
   baseRevision Int?     @map("base_revision")
   safeError  String?    @map("safe_error")
   resultOperation String? @map("result_operation") @db.Uuid
