@@ -22,7 +22,7 @@ export function SourceUpload({ disabled, submit }: { disabled: boolean; submit: 
   return (
     <details className="invoice-card invoice-catalog">
       <summary>Upload an invoice file</summary>
-      <p className="invoice-caution" role="note">Test invoices only. Virus scanning is not set up yet, so do not upload real invoices.</p>
+      <p className="invoice-caution" role="note">Test invoices only: do not upload real invoices. Nothing reads a file until a virus scan finds it clean.</p>
       <p className="invoice-muted">A PDF, PNG or JPEG of up to 10 MiB. The file is kept privately and is not opened or read until it has been scanned. You can type the invoice in meanwhile.</p>
       <form className="invoice-catalog-form" onSubmit={onSubmit}>
         <label className="invoice-field"><span>Invoice file</span>

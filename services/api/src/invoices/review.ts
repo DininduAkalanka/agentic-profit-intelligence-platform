@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { draftInput, manualRecord, type Draft, type ManualRecord } from '@profitguard/contracts/manual-review';
+import { draftInput, evidence, manualRecord, type Draft, type Evidence, type ManualRecord } from '@profitguard/contracts/manual-review';
 import { manualDraftSchema } from '@profitguard/contracts';
-import type { ManualDocument, Prisma } from '../generated/prisma/client.js';
+import { Prisma, type ManualDocument } from '../generated/prisma/client.js';
 import { failure } from '../tenancy/access.js';
 import { duplicateRule, findDuplicates, normalizedNumber } from './duplicates.js';
 import { evaluateDraft } from './finance.js';
@@ -63,6 +63,23 @@ async function readDraft(tx: Tx, doc: ManualDocument, revision = doc.revision) {
   return { snapshot, draft: snapshot.payload === null ? null : draftInput.parse(snapshot.payload) };
 }
 
+// The file's own words behind the worker's proposal, for each value that still stands as proposed. Once a person
+// changes a value, the line no longer speaks for it.
+async function evidenceOf(tx: Tx, doc: ManualDocument, draft: Draft | null): Promise<Evidence[]> {
+  if (!draft) return [];
+  const proposed = await tx.manualDraft.findFirst({ where: { tenantId: doc.tenantId, documentId: doc.id, evidence: { not: Prisma.DbNull } },
+    orderBy: { revision: 'desc' } });
+  if (!proposed) return [];
+  const original = draftInput.parse(proposed.payload);
+  const stands = (field: string) => {
+    if (!field.startsWith('lines.')) return original[field as keyof Draft] === draft[field as keyof Draft];
+    const line: Record<string, unknown> | undefined = draft.lines[Number(field.slice(6))];
+    // Filling in what the file left out, such as the product, does not change what was read.
+    return !!line && Object.entries(original.lines[Number(field.slice(6))] ?? {}).every(([key, value]) => value === null || line[key] === value);
+  };
+  return evidence.array().parse(proposed.evidence).filter(item => stands(item.field));
+}
+
 function publicState(doc: ManualDocument) {
   return { documentId: doc.id, revision: doc.revision, state: doc.state as ManualRecord['state'],
     approvedRevision: doc.approvedRevision, invoiceNumber: doc.invoiceNumber };
@@ -76,7 +93,8 @@ async function record(tx: Tx, doc: ManualDocument): Promise<ManualRecord> {
   const shown = doc.state === 'rejected' && approvedDraft ? { invoiceNumber: approvedDraft.invoiceNumber } : {};
   const duplicates = doc.state === 'needs_review' ? await findDuplicates(tx, doc.tenantId, doc.id, doc.revision, draft) : [];
   const source = (await sourcesOf(tx, doc.tenantId, [doc.id])).get(doc.id) ?? null;
-  return { ...publicState(doc), ...shown, source, draft, approvedDraft, validation: { reason, difference }, duplicates };
+  return { ...publicState(doc), ...shown, source, draft, approvedDraft, validation: { reason, difference },
+    evidence: await evidenceOf(tx, doc, draft), duplicates };
 }
 
 function expectOpen(doc: ManualDocument, revision: number) {
@@ -162,7 +180,8 @@ async function approve(tx: Tx, doc: ManualDocument, approvedBy: string, reason: 
     data: { state: 'approved', approvedRevision: doc.revision, approvedKey: key } });
   await audit(tx, doc.id, 'manual_approved', doc.revision, reason);
   const source = (await sourcesOf(tx, tenantId, [doc.id])).get(doc.id) ?? null;
-  return { ...publicState(approved), source, draft, approvedDraft: null, validation: { reason: null, difference: result.difference }, duplicates: [] };
+  return { ...publicState(approved), source, draft, approvedDraft: null, validation: { reason: null, difference: result.difference },
+    evidence: await evidenceOf(tx, approved, draft), duplicates: [] };
 }
 
 export async function markDistinct(tx: Tx, tenantId: string, id: string, key: string,

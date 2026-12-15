@@ -8,7 +8,7 @@ import { Overview, type Dashboard } from './overview';
 import { PriceAlerts, type Alert, type AlertDecision, type AlertStatus } from './price-alerts';
 import { PriceHistory, type Price } from './price-history';
 import { SourceUpload } from './source-upload';
-import { jobLabel, sourceLabel } from './source-format';
+import { evidenceLabel, jobLabel, sourceLabel } from './source-format';
 import {
   ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
   type BaseUnit, type Currency, type Draft, type Duplicate, type Invoice, type SourceType, type Pack, type PackInput, type Page, type Product, type Summary, type Supplier, type Workspace,
@@ -700,6 +700,12 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                     {invoice.source && <section className="invoice-card invoice-source" aria-label="Source file">
                       <p><strong>Source file:</strong> {sourceLabel(invoice.source)}. {jobLabel(invoice.source)}</p>
                       <p className="invoice-muted">Fingerprint (SHA-256) <code>{invoice.source.sha256.slice(0, 12)}…</code></p>
+                      {!!invoice.evidence?.length && <>
+                        <h3 id="evidence-heading">Values read from this file</h3>
+                        <dl aria-labelledby="evidence-heading">
+                          {invoice.evidence.map(item => <div key={item.field}><dt>{evidenceLabel(item)}</dt><dd>{item.text}</dd></div>)}
+                        </dl>
+                      </>}
                     </section>}
                     {duplicates.length > 0 && <DuplicateNotice invoice={invoice} duplicates={duplicates} disabled={inhibited || stale}
                       onOpen={openRecord} onDistinct={duplicate => { setDistinctFrom(duplicate); beginReview('distinct'); }} />}

@@ -24,6 +24,14 @@ export const draftInput = z.strictObject({
     tax: money, taxTreatment: z.enum(['recoverable', 'nonrecoverable']).nullable(),
   })).max(100),
 });
+// The line of the uploaded file behind a value the worker proposed: a header field, or a whole invoice line.
+export const headerFields = ['invoiceNumber', 'date', 'currency', 'freightBasis', 'headerDiscount', 'fees', 'total'] as const;
+export const evidence = z.strictObject({
+  field: z.string().regex(/^(?:invoiceNumber|date|currency|freightBasis|headerDiscount|fees|total|lines\.(?:0|[1-9][0-9]?))$/),
+  lineId: z.string().regex(/^p(?:[1-9]|10)-l[1-9][0-9]{0,3}$/),
+  text: z.string().min(1).max(1000).regex(printable).refine(text => text.trim() === text, 'Untrimmed text'),
+});
+export type Evidence = z.infer<typeof evidence>;
 export const manualListRow = z.strictObject({
   documentId: id, revision, state, approvedRevision: revision.nullable(), invoiceNumber: invoiceNumber.nullable(),
   // The uploaded file behind a draft. Typed and CSV drafts, and receipts saved before uploads, have none.
@@ -34,6 +42,8 @@ export const manualRecord = manualListRow.extend({
   // The invoice in effect while a later revision is open or rejected. Receipts saved before this field existed lack it.
   approvedDraft: draftInput.nullable().default(null),
   validation: z.strictObject({ reason: z.string().nullable(), difference: z.string().nullable() }),
+  // Where the worker read the values that still stand. A value that a person changed is no longer listed.
+  evidence: z.array(evidence).default([]),
   // Approved invoices that an open draft may repeat. Each one blocks approval until it has a reason why it is different.
   duplicates: z.array(z.strictObject({
     documentId: id, revision, invoiceNumber, date: z.iso.date(), currency: z.enum(['USD', 'LKR']), total: decimalText,

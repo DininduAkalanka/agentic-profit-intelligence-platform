@@ -1,4 +1,4 @@
-import type { JobState, Source, SourceType } from './api';
+import type { Evidence, JobState, Source, SourceType } from './api';
 
 export const maxSourceBytes = 10 * 1024 * 1024;
 const byExtension: Record<string, SourceType> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
@@ -21,7 +21,7 @@ const jobText: Record<JobState, string> = {
   awaiting_scan: 'Waiting for a virus scan, so it cannot be opened or read yet.',
   queued: 'Scanned. Waiting to be read.',
   extracting: 'Being read now.',
-  needs_review: 'Read automatically. Check every proposed value against the file before you approve.',
+  needs_review: 'Reading finished. Check every proposed value against the file, and type in whatever is missing.',
   failed: 'It could not be read. Type the invoice in from the file.',
 };
 
@@ -31,4 +31,13 @@ export function jobLabel(source: Source) {
   if (source.scan === 'failed') return 'The virus scan could not check this file, so it will not be read. Type the invoice in from the original.';
   if (source.job === 'failed' && source.jobError === 'unsupported_document') return 'It could not be read automatically: it may be damaged, password-protected, over 10 pages or too long. Type the invoice in from the file.';
   return jobText[source.job];
+}
+
+const fieldNames: Record<string, string> = { invoiceNumber: 'Invoice number', date: 'Invoice date', currency: 'Currency',
+  freightBasis: 'Freight', headerDiscount: 'Invoice discount', fees: 'Fees', total: 'Total' };
+
+// 'Total, page 2': which value a quoted line supports and where to find it in the file.
+export function evidenceLabel(item: Evidence) {
+  const name = item.field.startsWith('lines.') ? 'Line ' + (Number(item.field.slice(6)) + 1) : fieldNames[item.field] ?? item.field;
+  return name + ', page ' + (/^p(\d+)-/.exec(item.lineId)?.[1] ?? '?');
 }

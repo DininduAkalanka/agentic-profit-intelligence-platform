@@ -289,6 +289,21 @@ test('a CSV file shows its errors, then imports after a repeat warning', async (
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
+test('values read from a file show the words behind them, as text only', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const source = { mediaType: 'application/pdf', bytes: 2048, sha256: 'ab'.repeat(32), scan: 'clean', jobId: '00000000-0000-4000-8000-000000000009', job: 'needs_review' };
+  await openInvoice(page, { ...openRecord, source, evidence: [
+    { field: 'invoiceNumber', lineId: 'p1-l2', text: 'Invoice No: SYN-001 <img src=x onerror=alert(1)>' },
+    { field: 'total', lineId: 'p2-l1', text: 'Total USD ' + '62.50'.repeat(30) }] });
+  const card = page.getByRole('region', { name: 'Source file' });
+  await expect(card).toContainText('Reading finished. Check every proposed value against the file');
+  await expect(card.getByRole('term')).toHaveText(['Invoice number, page 1', 'Total, page 2']);
+  await expect(card.getByRole('definition').first()).toHaveText('Invoice No: SYN-001 <img src=x onerror=alert(1)>');
+  await expect(card.locator('img')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await card.screenshot({ path: test.info().outputPath('evidence.png') });
+});
+
 test('an invoice file is checked, retried with the same key and shown as waiting for a scan', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await openInvoice(page, openRecord);
@@ -308,7 +323,7 @@ test('an invoice file is checked, retried with the same key and shown as waiting
   });
   await page.route('**' + documentPath, route => route.fulfill({ json: uploaded }));
   await page.getByText('Upload an invoice file', { exact: true }).click();
-  await expect(page.getByRole('note')).toHaveText('Test invoices only. Virus scanning is not set up yet, so do not upload real invoices.');
+  await expect(page.getByRole('note')).toHaveText('Test invoices only: do not upload real invoices. Nothing reads a file until a virus scan finds it clean.');
   const file = page.getByLabel('Invoice file');
   await file.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('not an invoice') });
   await page.getByRole('button', { name: 'Upload file' }).click();

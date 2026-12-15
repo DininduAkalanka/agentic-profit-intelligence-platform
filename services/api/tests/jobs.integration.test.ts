@@ -71,6 +71,8 @@ const proposal = {
   total: '12.50', lines: [{ productId: null, quantity: '5', unit: 'kg', subtotal: '12.50', lineDiscount: null, discountEligible: null,
     tax: null, taxTreatment: null }],
 };
+const evidence = [['invoiceNumber', 'Invoice No: OCR-7'], ['date', 'Date: 2026-11-03'], ['currency', 'Total USD 12.50'],
+  ['total', 'Total USD 12.50'], ['lines.0', 'Rice  5  kg  12.50']].map(([field, text], index) => ({ field, lineId: 'p1-l' + (index + 1), text }));
 
 beforeAll(async () => {
   const marker = process.env.T03_TEST_RUN_ID;
@@ -137,18 +139,18 @@ it('leases a job to one worker, serves its file and records a proposal for a per
   expect((await worker('/' + jobId + '/source', { ...lease(current), leaseToken: randomBytes(32).toString('base64url') })).statusCode).toBe(409);
 
   // The worker cannot link suppliers, products or pack sizes; deterministic matching and a person do that.
-  const linked = await worker('/' + jobId + '/result', { ...lease(current), operationId: randomUUID(), draft: { ...proposal, supplierId: randomUUID() } });
+  const linked = await worker('/' + jobId + '/result', { ...lease(current), operationId: randomUUID(), draft: { ...proposal, supplierId: randomUUID() }, evidence });
   expect(linked.statusCode).toBe(422);
   const operationId = randomUUID();
-  const done = await worker('/' + jobId + '/result', { ...lease(current), operationId, draft: proposal });
+  const done = await worker('/' + jobId + '/result', { ...lease(current), operationId, draft: proposal, evidence });
   expect(done.json()).toEqual({ state: 'needs_review' });
   // A lost response is retried with the same operation and gets the same answer; a different payload conflicts.
-  expect((await worker('/' + jobId + '/result', { ...lease(current), operationId, draft: proposal })).json()).toEqual({ state: 'needs_review' });
-  expect((await worker('/' + jobId + '/result', { ...lease(current), operationId, draft: { ...proposal, total: '99.00' } })).statusCode).toBe(409);
+  expect((await worker('/' + jobId + '/result', { ...lease(current), operationId, draft: proposal, evidence })).json()).toEqual({ state: 'needs_review' });
+  expect((await worker('/' + jobId + '/result', { ...lease(current), operationId, draft: { ...proposal, total: '99.00' }, evidence })).statusCode).toBe(409);
   expect((await worker('/' + jobId + '/heartbeat', lease(current))).statusCode).toBe(409);
 
   const record = (await user('GET', '/documents/' + documentId + '/draft')).json<{ revision: number; state: string; draft: unknown; source: object }>();
-  expect(record).toMatchObject({ revision: 2, state: 'needs_review', draft: proposal, source: { job: 'needs_review', jobError: null } });
+  expect(record).toMatchObject({ revision: 2, state: 'needs_review', draft: proposal, evidence, source: { job: 'needs_review', jobError: null } });
   const { rows: drafts } = await fixture.query('SELECT revision FROM manual_drafts WHERE document_id=$1 ORDER BY revision', [documentId]);
   expect(drafts.map(row => row.revision)).toEqual([1, 2]);
   const { rows: events } = await fixture.query("SELECT actor_issuer, details FROM audit_events WHERE target_id=$1 AND action='extraction_proposed'", [documentId]);
@@ -156,6 +158,40 @@ it('leases a job to one worker, serves its file and records a proposal for a per
   // The proposal is only a draft: nothing is approved and no invoice exists until a person approves it.
   expect((await fixture.query('SELECT 1 FROM invoices WHERE id=$1', [documentId])).rows).toHaveLength(0);
   expect(await job(jobId)).toMatchObject({ state: 'needs_review', attempts: 1, leased: false });
+});
+
+it('keeps the words behind each proposed value until a person changes it', async () => {
+  const { documentId, jobId } = await queuedUpload();
+  const current = (await claim())!;
+  const send = (body: object) => worker('/' + jobId + '/result', { ...lease(current), operationId: randomUUID(), draft: proposal, ...body });
+  // Every stated value needs exactly one quoted line, and no line may speak for a value that is empty.
+  for (const wrong of [undefined, [], evidence.slice(1), [...evidence, evidence[0]], [...evidence, { ...evidence[0], field: 'fees' }],
+    evidence.map(item => ({ ...item, lineId: 'p1-l2; drop' })), evidence.map(item => ({ ...item, text: '' }))])
+    expect((await send({ evidence: wrong })).statusCode).toBe(422);
+  expect((await fixture.query('SELECT 1 FROM manual_drafts WHERE document_id=$1', [documentId])).rows).toHaveLength(1);
+  const operationId = randomUUID();
+  expect((await send({ operationId, evidence })).statusCode).toBe(200);
+  // A retry that quotes something else is a different result.
+  expect((await send({ operationId, evidence: evidence.map(item => ({ ...item, text: 'Something else' })) })).statusCode).toBe(409);
+
+  const draft = '/documents/' + documentId + '/draft';
+  const fields = (response: { json: () => unknown }) => (response.json() as { evidence: { field: string }[] }).evidence.map(item => item.field);
+  const line = proposal.lines[0]!;
+  const edited = await user('PUT', draft, { expectedRevision: 2, draft: { ...proposal, total: '13.00' } });
+  expect(edited.statusCode).toBe(200);
+  expect(fields(await user('GET', draft))).toEqual(['invoiceNumber', 'date', 'currency', 'lines.0']);
+  const change = async (expectedRevision: number, lines: object[]) =>
+    expect((await user('PUT', draft, { expectedRevision, draft: { ...proposal, lines } })).statusCode).toBe(200);
+  // Adding what the file left out keeps the line's words; changing what was read, or removing the line, does not.
+  await change(3, [{ ...line, mappingId: null, taxTreatment: 'recoverable' }]);
+  expect(fields(await user('GET', draft))).toEqual(evidence.map(item => item.field));
+  await change(4, []);
+  expect(fields(await user('GET', draft))).toEqual(['invoiceNumber', 'date', 'currency', 'total']);
+  await change(5, [{ ...line, quantity: '6' }]);
+  expect(fields(await user('GET', draft))).toEqual(['invoiceNumber', 'date', 'currency', 'total']);
+  // The quoted lines themselves are part of the history: the app's own role cannot change them.
+  const { rows } = await fixture.query("SELECT has_table_privilege('profitguard_app', 'manual_drafts', 'UPDATE') AS allowed");
+  expect(rows).toEqual([{ allowed: false }]);
 });
 
 it('fences out an expired lease and stops after the second attempt', async () => {
@@ -166,7 +202,7 @@ it('fences out an expired lease and stops after the second attempt', async () =>
   const second = (await claim())!;
   expect(second).toMatchObject({ jobId, leaseVersion: 2, attempt: 2 });
   // The first worker comes back late: its result is refused and changes nothing.
-  const late = await worker('/' + jobId + '/result', { ...lease(first), operationId: randomUUID(), draft: proposal });
+  const late = await worker('/' + jobId + '/result', { ...lease(first), operationId: randomUUID(), draft: proposal, evidence });
   expect(late.statusCode).toBe(409);
   expect(late.json()).toMatchObject({ code: 'lease_lost' });
   await fixture.query("UPDATE jobs SET lease_until = now() - interval '1 minute' WHERE id=$1", [jobId]);
@@ -200,7 +236,7 @@ it('drops a proposal when a person changed the draft while it was being read', a
   const current = (await claim())!;
   const typed = { ...proposal, invoiceNumber: 'TYPED-1' };
   expect((await user('PUT', '/documents/' + documentId + '/draft', { expectedRevision: 1, draft: typed })).statusCode).toBe(200);
-  expect((await worker('/' + jobId + '/result', { ...lease(current), operationId: randomUUID(), draft: proposal })).json()).toEqual({ state: 'failed' });
+  expect((await worker('/' + jobId + '/result', { ...lease(current), operationId: randomUUID(), draft: proposal, evidence })).json()).toEqual({ state: 'failed' });
   expect(await job(jobId)).toMatchObject({ state: 'failed', safe_error: 'document_changed' });
   const record = (await user('GET', '/documents/' + documentId + '/draft')).json<{ revision: number; invoiceNumber: string }>();
   expect(record).toMatchObject({ revision: 2, invoiceNumber: 'TYPED-1' });

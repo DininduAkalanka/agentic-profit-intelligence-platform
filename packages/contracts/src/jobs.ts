@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { draftInput } from './manual-review.ts';
+import { draftInput, evidence, headerFields } from './manual-review.ts';
 import { id } from './tenancy.ts';
 import { jobError, jobState, sourceType } from './sources.ts';
 
@@ -21,7 +21,13 @@ export const renewed = z.strictObject({ leaseUntil: z.iso.datetime({ offset: tru
 export const proposal = draftInput.refine(draft => draft.supplierId === null && draft.lines.every(line =>
   line.productId === null && (line.mappingId ?? null) === null && line.unit !== 'pack'), { message: 'catalog_link' });
 
-export const resultInput = leaseInput.extend({ operationId: id, draft: proposal });
+// Every proposed value cites exactly one line of the file, and nothing is cited for a value left unknown (docs/05).
+export const cited = (input: { draft: z.infer<typeof proposal>; evidence: z.infer<typeof evidence>[] }) => {
+  const stated = [...headerFields.filter(field => input.draft[field] !== null), ...input.draft.lines.map((_, index) => 'lines.' + index)];
+  return input.evidence.length === stated.length && stated.every(field => input.evidence.some(item => item.field === field));
+};
+export const resultInput = leaseInput.extend({ operationId: id, draft: proposal, evidence: z.array(evidence).max(107) })
+  .refine(cited, { message: 'evidence_mismatch' });
 export const failureInput = leaseInput.extend({ operationId: id,
   error: jobError.exclude(['lease_expired', 'document_changed', 'source_infected', 'scan_failed']), retryable: z.boolean() });
 export const jobOutcome = z.strictObject({ state: jobState });

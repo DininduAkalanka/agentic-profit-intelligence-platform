@@ -49,10 +49,11 @@ function outcome(result: string | undefined): { state: State } {
 
 // The parsed input has a fixed key order, so its JSON is a canonical payload for the replay digest.
 export async function completeJob(access: TenantAccess, jobId: string, input: z.infer<typeof resultInput>) {
-  const digest = hash(JSON.stringify(input.draft));
+  const digest = hash(JSON.stringify([input.draft, input.evidence]));
   const [row] = await access.internal(tx => tx.$queryRaw<{ result: string }[]>`
     SELECT guard.complete_job(${jobId}::uuid, ${input.leaseVersion}::bigint, ${hash(input.leaseToken)}::char(64),
-      ${input.operationId}::uuid, ${digest}::char(64), ${JSON.stringify(input.draft)}::jsonb, ${input.draft.invoiceNumber}::varchar) AS result`);
+      ${input.operationId}::uuid, ${digest}::char(64), ${JSON.stringify(input.draft)}::jsonb, ${input.draft.invoiceNumber}::varchar,
+      ${JSON.stringify(input.evidence)}::jsonb) AS result`);
   return outcome(row?.result);
 }
 

@@ -23,11 +23,11 @@ from profitguard.extraction import (
     ATTEMPT_SECONDS,
     ExtractionRequest,
     ExtractionResult,
-    MockProvider,
     Provider,
     run_extraction,
 )
 from profitguard.mock import check_settings
+from profitguard.rules import RulesProvider
 
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
 HEARTBEAT_SECONDS = 30.0
@@ -191,10 +191,10 @@ def process_one(
         if lost.is_set():
             return "lost"
         if result.proposal is not None:
-            draft = result.proposal.model_dump(mode="json")
+            proposed = result.proposal.model_dump(mode="json")
             state = _report(
                 lambda: client.result(
-                    job_id, {**lease, "operationId": operation, "draft": draft}
+                    job_id, {**lease, "operationId": operation, **proposed}
                 ),
                 sleep,
             )
@@ -203,6 +203,7 @@ def process_one(
                 "job_proposed" if state == "needs_review" else "job_failed",
                 jobId=job_id,
                 calls=result.calls,
+                fields=len(result.proposal.evidence),
                 state=state,
             )
             return "proposed" if state == "needs_review" else "failed"
@@ -245,7 +246,7 @@ def settings_from_env(env: Mapping[str, str]) -> tuple[str, str]:
 def main() -> None:
     base_url, token = settings_from_env(os.environ)
     client = ApiClient(base_url, token)
-    provider = MockProvider()
+    provider = RulesProvider()
     stop = threading.Event()
 
     def request_stop(signum: int, frame: object) -> None:
@@ -254,7 +255,7 @@ def main() -> None:
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
     idle = 2.0
-    log("worker_started", mode="mock")
+    log("worker_started", mode="mock", reader="rules")
     while not stop.is_set():
         try:
             outcome = process_one(client, provider)

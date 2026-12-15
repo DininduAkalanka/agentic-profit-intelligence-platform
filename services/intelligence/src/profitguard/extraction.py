@@ -5,7 +5,7 @@ stays authoritative; this graph keeps no checkpoint, never sees the file bytes a
 """
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal, Protocol, TypedDict
 
@@ -14,7 +14,7 @@ from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMiss
 from pydantic import ValidationError
 
 from profitguard.document import SourceLine
-from profitguard.proposal import Proposal, unknown_proposal
+from profitguard.proposal import Answer, CitedProposal, unknown_proposal
 
 MAX_MODEL_CALLS = 2
 ATTEMPT_SECONDS = 60.0
@@ -34,7 +34,7 @@ class ExtractionRequest:
 
 class Provider(Protocol):
     def extract(self, request: ExtractionRequest, repair: str | None) -> str:
-        """Return the proposal as JSON text. `repair` names what was wrong with the previous answer."""
+        """Return an `Answer` as JSON text. `repair` names what was wrong with the previous answer."""
         ...
 
 
@@ -42,21 +42,36 @@ class MockProvider:
     """The offline stand-in for a model. It proposes nothing, so every value stays unknown for the reviewer."""
 
     def extract(self, request: ExtractionRequest, repair: str | None) -> str:
-        return unknown_proposal().model_dump_json()
+        return Answer(draft=unknown_proposal(), evidence=[]).model_dump_json()
 
 
 class GraphState(TypedDict):
     calls: int
-    proposal: Proposal | None
+    proposal: CitedProposal | None
     error: Failure | None
     repair: str | None
 
 
 @dataclass(frozen=True)
 class ExtractionResult:
-    proposal: Proposal | None
+    proposal: CitedProposal | None
     error: Failure | None
     calls: int
+
+
+def _cite(answer: Answer, lines: Mapping[str, str]) -> CitedProposal | None:
+    """Quote each cited line from the document itself. None when the answer cites a line that does not exist."""
+    if any(item.lineId not in lines for item in answer.evidence):
+        return None
+    return CitedProposal.model_validate(
+        {
+            "draft": answer.draft.model_dump(),
+            "evidence": [
+                {**item.model_dump(), "text": lines[item.lineId]}
+                for item in answer.evidence
+            ],
+        }
+    )
 
 
 def _schema_hint(error: ValidationError) -> str:
@@ -74,6 +89,7 @@ def run_extraction(
     deadline: float | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> ExtractionResult:
+    lines = {line.id: line.text for line in request.lines}
     stop_at = clock() + ATTEMPT_SECONDS if deadline is None else deadline
 
     def extract(state: GraphState) -> GraphState:
@@ -86,19 +102,16 @@ def run_extraction(
         if clock() > stop_at:
             return {**state, "calls": calls, "error": "timeout"}
         try:
-            return {
-                **state,
-                "calls": calls,
-                "proposal": Proposal.model_validate_json(raw),
-                "error": None,
-            }
+            proposal = _cite(Answer.model_validate_json(raw), lines)
+            hint = None if proposal else "evidence: unknown_line"
         except ValidationError as error:
-            return {
-                **state,
-                "calls": calls,
-                "error": "malformed_result",
-                "repair": _schema_hint(error),
-            }
+            proposal, hint = None, _schema_hint(error)
+        return {
+            "calls": calls,
+            "proposal": proposal,
+            "error": None if proposal else "malformed_result",
+            "repair": hint,
+        }
 
     def route(state: GraphState) -> str:
         if (
