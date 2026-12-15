@@ -18,8 +18,11 @@ from collections.abc import Callable, Mapping
 from typing import Any, cast
 from urllib.parse import urlsplit
 
+from profitguard.document import DocumentError, SourceLine, read_document
 from profitguard.extraction import (
+    ATTEMPT_SECONDS,
     ExtractionRequest,
+    ExtractionResult,
     MockProvider,
     Provider,
     run_extraction,
@@ -133,6 +136,7 @@ def process_one(
     *,
     heartbeat_seconds: float = HEARTBEAT_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
+    read: Callable[[str, bytes], tuple[SourceLine, ...]] = read_document,
 ) -> str:
     """Handle at most one job. Returns idle, proposed, failed, queued or lost."""
     claim = client.claim()
@@ -158,14 +162,23 @@ def process_one(
     beater.start()
     try:
         source = client.source(job_id, lease)
-        request = ExtractionRequest(
-            job_id=job_id, media_type=str(claim["mediaType"]), size=len(source)
-        )
-        del source
+        media_type = str(claim["mediaType"])
         operation = str(uuid.uuid4())
+        # Parsing and extraction share one time budget.
+        deadline = time.monotonic() + ATTEMPT_SECONDS
         try:
-            result = run_extraction(provider, request)
-        except Exception as error:  # noqa: BLE001 - any provider fault is a retryable extraction failure
+            lines = read(media_type, source)
+            # Counts only: the text itself is never logged.
+            log("document_read", jobId=job_id, lines=len(lines))
+            request = ExtractionRequest(
+                job_id=job_id, media_type=media_type, size=len(source), lines=lines
+            )
+            del source
+            result = run_extraction(provider, request, deadline=deadline)
+        except DocumentError as error:
+            log("document_refused", jobId=job_id, reason=error.reason)
+            result = ExtractionResult(proposal=None, error=error.code, calls=0)
+        except Exception as error:  # noqa: BLE001 - any parser or provider fault is a retryable extraction failure
             log("extraction_error", jobId=job_id, kind=type(error).__name__)
             body = {
                 **lease,

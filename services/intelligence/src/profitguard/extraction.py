@@ -13,12 +13,13 @@ from typing import Literal, Protocol, TypedDict
 from langgraph.graph import END, START, StateGraph  # pyright: ignore[reportMissingTypeStubs]
 from pydantic import ValidationError
 
+from profitguard.document import SourceLine
 from profitguard.proposal import Proposal, unknown_proposal
 
 MAX_MODEL_CALLS = 2
 ATTEMPT_SECONDS = 60.0
 
-Failure = Literal["malformed_result", "timeout"]
+Failure = Literal["malformed_result", "timeout", "unsupported_document"]
 
 
 @dataclass(frozen=True)
@@ -27,8 +28,8 @@ class ExtractionRequest:
     media_type: str
     size: int
     schema_version: int = 1
-    # Text from the sandboxed OCR step (T09). Until then there is none.
-    text: str | None = None
+    # Numbered text lines from the sandboxed parser. Empty when the file holds no text, such as a photo or a scan.
+    lines: tuple[SourceLine, ...] = ()
 
 
 class Provider(Protocol):

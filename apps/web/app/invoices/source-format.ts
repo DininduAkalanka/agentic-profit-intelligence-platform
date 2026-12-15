@@ -29,5 +29,6 @@ const jobText: Record<JobState, string> = {
 export function jobLabel(source: Source) {
   if (source.scan === 'infected') return 'Blocked: the virus scan flagged this file, so it will never be opened or read. Ask the supplier for a clean copy.';
   if (source.scan === 'failed') return 'The virus scan could not check this file, so it will not be read. Type the invoice in from the original.';
+  if (source.job === 'failed' && source.jobError === 'unsupported_document') return 'It could not be read automatically: it may be damaged, password-protected, over 10 pages or too long. Type the invoice in from the file.';
   return jobText[source.job];
 }

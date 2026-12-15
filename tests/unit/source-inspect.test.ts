@@ -66,6 +66,7 @@ describe('job progress', () => {
     expect(new Set(labels).size).toBe(states.length);
     expect(jobLabel({ ...source, job: 'needs_review' })).toMatch(/Check every proposed value/);
     expect(jobLabel({ ...source, job: 'failed' })).toMatch(/Type the invoice in/);
+    expect(jobLabel({ ...source, job: 'failed', jobError: 'unsupported_document' })).toMatch(/password-protected, over 10 pages.*Type the invoice in/);
   });
 
   it('says when the virus scan blocked a file or could not check it', () => {
