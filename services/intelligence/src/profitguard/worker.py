@@ -20,7 +20,6 @@ from urllib.parse import urlsplit
 
 from profitguard.document import DocumentError, SourceLine, read_document
 from profitguard.extraction import (
-    ATTEMPT_SECONDS,
     ExtractionRequest,
     ExtractionResult,
     Provider,
@@ -164,8 +163,6 @@ def process_one(
         source = client.source(job_id, lease)
         media_type = str(claim["mediaType"])
         operation = str(uuid.uuid4())
-        # Parsing and extraction share one time budget.
-        deadline = time.monotonic() + ATTEMPT_SECONDS
         try:
             lines = read(media_type, source)
             # Counts only: the text itself is never logged.
@@ -174,7 +171,8 @@ def process_one(
                 job_id=job_id, media_type=media_type, size=len(source), lines=lines
             )
             del source
-            result = run_extraction(provider, request, deadline=deadline)
+            # Reading has its own time limit, because ten scanned pages take far longer than a page of text.
+            result = run_extraction(provider, request)
         except DocumentError as error:
             log("document_refused", jobId=job_id, reason=error.reason)
             result = ExtractionResult(proposal=None, error=error.code, calls=0)

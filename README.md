@@ -80,9 +80,9 @@ The platform focuses on purchase-cost intelligence and decision support. It is n
 | Durable extraction jobs and internal worker API | T08 leases, fencing, retries and replay; a job runs only after its file is scanned clean |
 | Extraction worker (LangGraph, no live model) | T08 — Python worker in Compose; reads only through the API and proposes drafts for review |
 | PDF text reading | T09 — sandboxed parser gives numbered text lines, up to 10 pages |
-| Photo reading (PNG, JPEG) | T09 — RapidOCR in the same kind of sandbox, on this machine; turns sideways and upside-down pages |
+| Photo and scanned PDF reading | T09 — RapidOCR in the same kind of sandbox, on this machine; turns sideways and upside-down pages |
 | Draft values from clear labels | T09 — fixed rules propose the invoice number, date, currency and total, each with the line it came from |
-| OCR for scanned PDFs, live model extraction | Planned (T09 scanned PDFs, T10 live model after approval) |
+| Live model extraction | Planned (T10, after approval) |
 | Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
 | Margin dashboards, anomaly monitoring and procurement recommendations | Product direction; requires additional implementation and data |
 
@@ -187,7 +187,7 @@ This is a responsibility-level view, not a claim about every internal class. Kee
 
 ## Agentic intelligence architecture
 
-**Mostly target design.** Implemented today: a Python worker whose bounded LangGraph loop asks a provider for a draft, validates it and allows one repair. The worker first reads the text of a PDF or a photo in a sandbox; photos use a local text-recognition (OCR) model. The provider is a set of fixed rules, and there is no live language model yet. A live model provider, vector database, agent framework and queue have not been established by the reviewed files. The following architecture is a recommendation for future implementation, not a description of deployed services.
+**Mostly target design.** Implemented today: a Python worker whose bounded LangGraph loop asks a provider for a draft, validates it and allows one repair. The worker first reads the text of a PDF or a photo in a sandbox; photos and scanned pages use a local text-recognition (OCR) model. The provider is a set of fixed rules, and there is no live language model yet. A live model provider, vector database, agent framework and queue have not been established by the reviewed files. The following architecture is a recommendation for future implementation, not a description of deployed services.
 
 Prefer a bounded, stateful workflow over an unconstrained group of conversational agents. Start with one orchestrator and specialized capabilities; introduce independently deployed agents only when workload, ownership or evaluation results justify the complexity.
 
@@ -352,7 +352,7 @@ agentic-profit-intelligence-platform/
 │   │   └── package.json
 │   └── intelligence/                # Independent Python scaffold
 │       ├── src/profitguard/mock.py   # Deterministic fixture
-│       ├── src/profitguard/ocr_sandbox.py  # Photo reader, in a locked process
+│       ├── src/profitguard/ocr_sandbox.py  # Photo and scan reader, in a locked process
 │       ├── src/profitguard/rules.py  # Fixed rules that read labelled values
 │       └── pyproject.toml
 ├── packages/
@@ -646,11 +646,11 @@ Each upload has a job that reads the file and proposes a draft. A worker talks t
 - **Fail:** a temporary failure is retried once after a delay. After two attempts the job stops and the invoice can be typed in.
 - **Retry safely:** repeating a result with the same operation ID returns the first outcome.
 
-The worker runs in Docker Compose. It claims a job, reads the file under the lease, and runs a LangGraph loop of at most two provider calls within 60 seconds: one answer and one repair. The repair hint names only the wrong fields, never their values. The provider is the [fixed rules](#proposing-values-from-clear-labels) below; no language model is called. The worker refuses live or paid AI settings and LangSmith tracing, and it never logs its secret or lease tokens.
+The worker runs in Docker Compose. It claims a job and reads the file under the lease, within the time limits below. Then it runs a LangGraph loop of at most two provider calls within 60 seconds: one answer and one repair. The repair hint names only the wrong fields, never their values. The provider is the [fixed rules](#proposing-values-from-clear-labels) below; no language model is called. The worker refuses live or paid AI settings and LangSmith tracing, and it never logs its secret or lease tokens.
 
 #### Reading PDF text
 
-The worker reads the text already inside a PDF with [pypdf](https://pypi.org/project/pypdf/) 7.3.1. Each line gets a page and line ID, such as `p1-l3`, so a proposed value can show where it came from. A scanned PDF holds pictures instead of text. It is not read yet, so a person types it in.
+The worker reads the text already inside a PDF with [pypdf](https://pypi.org/project/pypdf/) 7.3.1. Each line gets a page and line ID, such as `p1-l3`, so a proposed value can show where it came from. Pages that are only pictures are [read like photos](#reading-photos-and-scans).
 
 A PDF is hostile input, so it is parsed in a separate process that locks itself before it sees the file:
 
@@ -658,14 +658,16 @@ A PDF is hostile input, so it is parsed in a separate process that locks itself 
 - **Limits:** 10 pages, 200,000 characters, 2,000 lines, 512 MB of memory, 15 seconds of CPU and 20 seconds in all. A file over a limit goes to manual entry; text is never cut short silently.
 - **Not trusted:** the worker checks the parser's answer again and removes invisible characters. Logs hold line counts, never text.
 
-#### Reading photos
+#### Reading photos and scans
 
 The worker reads PNG and JPEG files with [RapidOCR](https://github.com/RapidAI/RapidOCR) 3.10.0, which runs PaddleOCR models with ONNX Runtime. The models are inside the package, so nothing is downloaded while it runs and no picture leaves the machine. Text on one printed row becomes one numbered line, and sideways, upside-down and slightly tilted pages are turned first.
 
+A PDF page counts as a scan when it shows one large picture and has almost no text, such as a scanner's stamp. The same reader takes that picture out of the PDF, inside the lock. Other pages keep their exact text. A page made of several large pictures goes to manual entry, because a cut through a row could change a figure.
+
 - **Same lock as a PDF:** the filter covers every thread of the process, including the helper threads of the models.
-- **Limits:** 40 million pixels, 3 GB of reserved memory (about 750 MB in use), 90 seconds of CPU and 45 seconds in all. The worker container is capped at 1.5 GB.
+- **Limits:** 40 million pixels, 3 GB of reserved memory (about 750 MB in use), 90 seconds of CPU and 45 seconds in all. A scanned PDF may take 240 seconds of CPU and 120 seconds in all. The worker container is capped at 1.5 GB.
 - **No usage reporting:** ONNX Runtime sends usage data to Microsoft [by default](https://github.com/microsoft/onnxruntime/blob/v1.32.0/docs/Privacy.md). The reader turns this off, a test checks it, and neither the sandbox nor the worker's network can reach the internet.
-- **Look-alike characters:** I, l and 1 look the same in many fonts. An invoice number from a photo that contains them in a doubtful place stays empty.
+- **Look-alike characters:** I, l and 1 look the same in many fonts. An invoice number from a picture that contains them in a doubtful place stays empty.
 
 #### Proposing values from clear labels
 

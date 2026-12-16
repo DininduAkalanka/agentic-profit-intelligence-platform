@@ -35,10 +35,6 @@ def test_numbers_the_lines_of_each_page_and_keeps_table_rows_together() -> None:
     ]
 
 
-def test_a_scanned_pdf_has_no_text_yet() -> None:
-    assert read_document(PDF, pdf([[]])) == ()
-
-
 def test_refuses_a_type_it_cannot_read() -> None:
     with pytest.raises(DocumentError) as raised:
         read_document("image/gif", b"GIF89a")
@@ -171,6 +167,9 @@ def test_the_kernel_enforces_the_memory_and_cpu_limits(tmp_path: Path) -> None:
         "not json",
         json.dumps({"status": "ok", "pages": ["x"] * 11}),
         json.dumps({"status": "ok", "pages": ["x"], "extra": 1}),
+        json.dumps({"status": "ok", "pages": ["x"], "scans": [2]}),
+        json.dumps({"status": "ok", "pages": ["x", "y"], "scans": [2, 1]}),
+        json.dumps({"status": "ok", "pages": ["x"], "scans": [0]}),
         json.dumps({"status": "unsupported", "reason": "secret text from the file"}),
         "x" * 2_000_000,
     ],
