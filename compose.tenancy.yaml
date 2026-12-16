@@ -59,7 +59,7 @@ services:
     depends_on:
       migrate: {condition: service_completed_successfully}
   # The extraction worker, in offline mock mode. It reaches only the API on the internal network, never the
-  # database or the file store. Jobs wait for a virus scan, and no scanner exists yet, so it stays idle.
+  # database or the file store. Jobs wait for a virus scan, so without compose.scan.yaml it stays idle.
   worker:
     build:
       context: ./services/intelligence
@@ -69,6 +69,8 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     tmpfs: [/tmp]
+    # Reading a photo takes up to about 750 MB for a few seconds.
+    mem_limit: 1536m
     # Its own network with the API only: the worker cannot reach the database, the web app or the internet.
     networks: [jobs]
     environment:

@@ -38,7 +38,11 @@ _AARCH64 = (
     *(63, 64, 57, 80, 62, 222, 226, 215, 214, 134, 135, 139, 216, 233, 172, 93),
     *(178, 98, 113, 94, 278, 124, 132),
 )
-_SYSCALLS = {"x86_64": (0xC000003E, _X86_64), "aarch64": (0xC00000B7, _AARCH64)}
+# The last number is seccomp itself, called once to install the filter.
+_SYSCALLS = {
+    "x86_64": (0xC000003E, _X86_64, 317),
+    "aarch64": (0xC00000B7, _AARCH64, 277),
+}
 
 
 class _Program(ctypes.Structure):
@@ -60,11 +64,12 @@ def _filter(audit_arch: int, allowed: tuple[int, ...]) -> bytes:
     return b"".join(struct.pack("=HBBI", *entry) for entry in code)
 
 
-def lock_down() -> None:
-    audit_arch, allowed = _SYSCALLS[platform.machine()]
+def lock_down(memory: int | None = None, cpu: int | None = None) -> None:
+    """Give up every power, for all threads of this process. The limits default to those for a PDF."""
+    audit_arch, allowed, seccomp = _SYSCALLS[platform.machine()]
     for limit, value in (
-        (resource.RLIMIT_AS, MEMORY_BYTES),
-        (resource.RLIMIT_CPU, CPU_SECONDS),
+        (resource.RLIMIT_AS, memory or MEMORY_BYTES),
+        (resource.RLIMIT_CPU, cpu or CPU_SECONDS),
         (resource.RLIMIT_FSIZE, 0),
         (resource.RLIMIT_CORE, 0),
     ):
@@ -74,13 +79,11 @@ def lock_down() -> None:
     buffer = ctypes.create_string_buffer(code, len(code))
     program = _Program(len(code) // 8, ctypes.addressof(buffer))
     unsigned = ctypes.c_ulong
-    # PR_SET_NO_NEW_PRIVS lets an unprivileged process install a filter. PR_SET_SECCOMP with mode 2 installs it.
+    # PR_SET_NO_NEW_PRIVS lets an unprivileged process install a filter.
     if libc.prctl(38, unsigned(1), unsigned(0), unsigned(0), unsigned(0)) != 0:
         raise OSError(ctypes.get_errno(), "no_new_privs failed")
-    if (
-        libc.prctl(22, unsigned(2), ctypes.byref(program), unsigned(0), unsigned(0))
-        != 0
-    ):
+    # SECCOMP_SET_MODE_FILTER with the TSYNC flag covers threads that already run. Without it they would stay free.
+    if libc.syscall(seccomp, unsigned(1), unsigned(1), ctypes.byref(program)) != 0:
         raise OSError(ctypes.get_errno(), "seccomp failed")
 
 

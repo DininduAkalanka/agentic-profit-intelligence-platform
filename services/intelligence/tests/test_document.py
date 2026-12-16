@@ -35,9 +35,14 @@ def test_numbers_the_lines_of_each_page_and_keeps_table_rows_together() -> None:
     ]
 
 
-def test_a_photo_or_a_scan_has_no_text_yet() -> None:
-    assert read_document("image/png", b"\x89PNG") == ()
+def test_a_scanned_pdf_has_no_text_yet() -> None:
     assert read_document(PDF, pdf([[]])) == ()
+
+
+def test_refuses_a_type_it_cannot_read() -> None:
+    with pytest.raises(DocumentError) as raised:
+        read_document("image/gif", b"GIF89a")
+    assert raised.value.reason == "unknown_type"
 
 
 def test_accepts_ten_pages_and_refuses_eleven() -> None:

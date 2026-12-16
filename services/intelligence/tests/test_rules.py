@@ -156,6 +156,32 @@ def test_instructions_in_a_document_are_only_text() -> None:
     assert [item.lineId for item in answer.evidence] == ["p1-l3"]
 
 
+@pytest.mark.parametrize(
+    ("number", "clear"),
+    [
+        ("INV-2041", True),
+        ("INV2041", True),
+        ("B006013", True),
+        ("2026/118", True),
+        ("SO-2041", True),
+        ("SI/8494/26", False),
+        ("Sl/8494/26", False),
+        ("S1/8494/26", False),
+        ("lNV-2041", False),
+        ("A-2O41", False),
+    ],
+)
+def test_a_photo_leaves_look_alike_numbers_to_the_reviewer(
+    number: str, clear: bool
+) -> None:
+    text = lines("Invoice No: " + number, "Total USD 11.10")
+    photo = read_fields(text, photo=True).draft
+    assert photo.invoiceNumber == (number if clear else None)
+    assert photo.total == "11.10"
+    # The text inside a PDF is exact, so nothing is in doubt there.
+    assert read_fields(text).draft.invoiceNumber == number
+
+
 def test_no_text_means_no_values() -> None:
     answer = json.loads(
         RulesProvider().extract(ExtractionRequest("job", "image/png", 1), None)

@@ -28,7 +28,7 @@ class ExtractionRequest:
     media_type: str
     size: int
     schema_version: int = 1
-    # Numbered text lines from the sandboxed parser. Empty when the file holds no text, such as a photo or a scan.
+    # Numbered text lines from the sandboxed parser. Empty when the file holds no text, such as a scanned PDF.
     lines: tuple[SourceLine, ...] = ()
 
 
