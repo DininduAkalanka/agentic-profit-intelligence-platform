@@ -18,14 +18,19 @@ import platform
 import resource
 import struct
 import sys
+from typing import Any
 
-from pypdf import PdfReader
+from pypdf import PageObject, PdfReader
+from pypdf.generic import ContentStream, DictionaryObject, StreamObject
 
 MAX_PAGES = 10
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
 MAX_TEXT = 200_000
 MEMORY_BYTES = 512 * 1024 * 1024
 CPU_SECONDS = 15
+# A page is a scan when it shows a picture of at least this size and has little text, such as a scanner's stamp.
+SCAN_PIXELS = 100_000
+SCAN_LETTERS = 100
 
 # An allowlist by system call number: read, write, close, fstat, lseek, mmap, mprotect, munmap, brk, rt_sigaction,
 # rt_sigprocmask, rt_sigreturn, mremap, madvise, getpid, exit, gettid, futex, clock_gettime, exit_group, getrandom,
@@ -96,6 +101,35 @@ def verify_locked() -> None:
     raise RuntimeError("the sandbox is not active")
 
 
+def pixels(picture: Any) -> int:
+    """The size a picture claims to have."""
+    return int(picture["/Width"]) * int(picture["/Height"])
+
+
+def shown_pictures(page: PageObject) -> list[StreamObject]:
+    """The large pictures a page really draws. Pages often share one list of pictures, so being listed means nothing."""
+    found: list[StreamObject] = []
+    nothing = DictionaryObject()
+
+    def walk(content: Any, resources: Any, depth: int) -> None:
+        listed = resources.get("/XObject", nothing).get_object()
+        for operands, operator in content.operations:
+            if operator != b"Do" or operands[0] not in listed:
+                continue
+            item = listed[operands[0]].get_object()
+            if item.get("/Subtype") == "/Image":
+                if pixels(item) >= SCAN_PIXELS:
+                    found.append(item)
+            elif item.get("/Subtype") == "/Form" and depth < 3:
+                inner = item.get("/Resources", resources).get_object()
+                walk(ContentStream(item, page.pdf), inner, depth + 1)
+
+    content = page.get_contents()
+    if content is not None:
+        walk(content, page.get("/Resources", nothing).get_object(), 0)
+    return found
+
+
 def parse(data: bytes) -> dict[str, object]:
     reader = PdfReader(io.BytesIO(data), strict=False)
     if reader.is_encrypted:
@@ -106,16 +140,24 @@ def parse(data: bytes) -> dict[str, object]:
     if count > MAX_PAGES:
         return {"status": "unsupported", "reason": "too_many_pages"}
     pages: list[str] = []
-    for page in reader.pages:
+    scans: list[int] = []
+    for number, page in enumerate(reader.pages, start=1):
         # Layout mode keeps the cells of one table row on one line.
         pages.append(page.extract_text(extraction_mode="layout"))
         if sum(map(len, pages)) > MAX_TEXT:
             return {"status": "unsupported", "reason": "too_much_text"}
-    return {"status": "ok", "pages": pages}
+        if sum(map(str.isalnum, pages[-1])) < SCAN_LETTERS:
+            pictures = len(shown_pictures(page))
+            # Strips of one page would cut through its rows, so a figure could be misread.
+            if pictures > 1:
+                return {"status": "unsupported", "reason": "split_scan"}
+            if pictures:
+                scans.append(number)
+    return {"status": "ok", "pages": pages, "scans": scans}
 
 
-def _warm_up() -> None:
-    # Modules load lazily, which the filter forbids later: load the text codecs and parse a trusted page first.
+def load_codecs() -> None:
+    """Text codecs load lazily, which the filter forbids later."""
     import encodings
 
     for module in pkgutil.iter_modules(encodings.__path__):
@@ -123,6 +165,11 @@ def _warm_up() -> None:
             importlib.import_module("encodings." + module.name)
         except ImportError:
             pass  # Windows-only codecs
+
+
+def _warm_up() -> None:
+    # Other modules load lazily too: parse a trusted page first.
+    load_codecs()
     text = b"BT /F1 12 Tf 72 720 Td (ready) Tj ET"
     parse(
         b"%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"

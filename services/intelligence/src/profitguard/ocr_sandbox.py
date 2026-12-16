@@ -1,9 +1,10 @@
-"""Reads the text in a photo, run only as a separate process (docs/09, docs/16).
+"""Reads the text in a photo or in the scanned pages of a PDF, run only as a separate process (docs/09, docs/16).
 
 A photo is hostile input like a PDF, so this process takes the same lock before it looks at one: no files, no network,
 no programs, for any of its threads. The models ship inside the RapidOCR package and run on this machine.
 
-The image comes in on standard input and one JSON object goes out, in the form pdf_sandbox uses.
+The file comes in on standard input and one JSON object goes out, in the form pdf_sandbox uses. For a PDF, the arguments
+name the pages to read.
 """
 
 import io
@@ -23,16 +24,21 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
+from pypdf import PdfReader
 
 from profitguard.pdf_sandbox import (
     MAX_SOURCE_BYTES,
+    load_codecs,
     lock_down,
+    pixels,
+    shown_pictures,
     verify_locked,
 )
 
 # Reserved address space, of which under 1 GB is really used.
 MEMORY_BYTES = 3 * 1024 * 1024 * 1024
 CPU_SECONDS = 90
+SCAN_CPU_SECONDS = 240
 THREADS = 2
 # The API refuses larger images before they are stored.
 MAX_PIXELS = 40_000_000
@@ -73,7 +79,11 @@ def _engine() -> Any:
 
 def decode(data: bytes) -> Image.Image | None:
     """The picture as a person sees it: turned as the camera recorded, on white. None when it is too large."""
-    image = Image.open(io.BytesIO(data), formats=("JPEG", "PNG"))
+    return prepare(Image.open(io.BytesIO(data), formats=("JPEG", "PNG")))
+
+
+def prepare(image: Image.Image) -> Image.Image | None:
+    """Upright as recorded, on white, and no larger than the reader needs."""
     if image.width * image.height > MAX_PIXELS:
         return None
     scale = min(1.0, math.sqrt(READ_PIXELS / (image.width * image.height)))
@@ -113,18 +123,25 @@ def _is_sideways(box: Box) -> bool:
     return box.height > 1.5 * math.dist(box.left, box.right)
 
 
-def read_page(engine: Any, picture: Any) -> list[Box]:
-    """Read the page upright. A page that looks sideways or upside down is turned, and the clearest reading wins."""
-    boxes = _read(engine, picture, 0)
+def read_page(engine: Any, picture: Any, first: int = 0) -> tuple[list[Box], int]:
+    """Read the page upright, starting at `first` quarter turns. A page that looks sideways or upside down is turned
+    again, and the clearest reading wins. Returns the turns used, which later pages of a scan often need too."""
+
+    def turned(more: int) -> tuple[list[Box], int]:
+        turns = (first + more) % 4
+        return _read(engine, picture, turns), turns
+
+    upright = turned(0)
+    boxes = upright[0]
     if not boxes:
-        return boxes
+        return upright
     if sum(map(_is_sideways, boxes)) > len(boxes) / 2:
-        tries = [_read(engine, picture, turns) for turns in (1, 3)]
+        tries = [turned(more) for more in (1, 3)]
     elif _certainty(boxes) < UPRIGHT_SCORE:
-        tries = [boxes, _read(engine, picture, 2)]
+        tries = [upright, turned(2)]
     else:
-        return boxes
-    return max(tries, key=_certainty)
+        return upright
+    return max(tries, key=lambda found: _certainty(found[0]))
 
 
 def rows(boxes: list[Box]) -> str:
@@ -167,15 +184,50 @@ def rows(boxes: list[Box]) -> str:
     return "\n".join(lines)
 
 
-def read(engine: Any, data: bytes) -> dict[str, object]:
-    image = decode(data)
+class _Refused(Exception):
+    """The file cannot be read. The message is a reason that document.py knows."""
+
+
+def _picture(image: Image.Image | None) -> Any:
     if image is None:
-        return {"status": "unsupported", "reason": "too_large"}
+        raise _Refused("too_large")
     if max(image.size) > MAX_SHAPE * min(image.size):
-        return {"status": "unsupported", "reason": "too_complex"}
+        raise _Refused("too_complex")
     # RapidOCR expects blue, green, red.
-    picture = np.asarray(image)[:, :, ::-1]
-    return {"status": "ok", "pages": [rows(read_page(engine, picture))]}
+    return np.asarray(image)[:, :, ::-1]
+
+
+def read_scans(engine: Any, data: bytes, numbers: list[int]) -> list[str]:
+    """The text of the pages with these numbers, each of which shows one picture."""
+    reader = PdfReader(io.BytesIO(data), strict=False)
+    pages: list[str] = []
+    extra = 0
+    for number in numbers:
+        page = reader.pages[number - 1]
+        (shown,) = shown_pictures(page)
+        # Checked before decoding. The file may lie about the size, so Pillow and prepare check the real one.
+        if pixels(shown) > MAX_PIXELS:
+            raise _Refused("too_large")
+        picture = _picture(prepare(shown.decode_as_image()))
+        # A PDF turns a page clockwise and NumPy the other way. A scanner often turns every page alike.
+        stated = page.rotation // 90
+        boxes, turns = read_page(engine, picture, (extra - stated) % 4)
+        extra = (turns + stated) % 4
+        pages.append(rows(boxes))
+    return pages
+
+
+def read(engine: Any, data: bytes, numbers: list[int]) -> dict[str, object]:
+    try:
+        if numbers:
+            pages = read_scans(engine, data, numbers)
+        else:
+            pages = [rows(read_page(engine, _picture(decode(data)))[0])]
+    except _Refused as refused:
+        return {"status": "unsupported", "reason": str(refused)}
+    except Image.DecompressionBombError:
+        return {"status": "unsupported", "reason": "too_large"}
+    return {"status": "ok", "pages": pages}
 
 
 def warm_up(engine: Any) -> None:
@@ -190,23 +242,29 @@ def warm_up(engine: Any) -> None:
         file = io.BytesIO()
         image.rotate(180).save(file, kind, exif=exif)
         decode(file.getvalue())
-    file = io.BytesIO()
-    image.save(file, "JPEG")
-    if read(engine, file.getvalue())["pages"] != ["Ready 12.50"]:
-        raise RuntimeError("the reader does not work")
+    # A PDF may hold a picture of any type, so load every decoder.
+    load_codecs()
+    Image.init()
+    for kind, numbers in (("JPEG", []), ("PDF", [1])):
+        file = io.BytesIO()
+        image.resize((500, 500)).save(file, kind)
+        if read(engine, file.getvalue(), numbers).get("pages") != ["Ready 12.50"]:
+            raise RuntimeError("the reader does not work")
 
 
 def main() -> None:
+    numbers = [int(number) for number in sys.argv[1:]]
+    Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     engine = _engine()
     warm_up(engine)
-    lock_down(MEMORY_BYTES, CPU_SECONDS)
+    lock_down(MEMORY_BYTES, SCAN_CPU_SECONDS if numbers else CPU_SECONDS)
     verify_locked()
     data = sys.stdin.buffer.read(MAX_SOURCE_BYTES + 1)
     try:
         if len(data) > MAX_SOURCE_BYTES:
             answer: dict[str, object] = {"status": "unsupported", "reason": "too_large"}
         else:
-            answer = read(engine, data)
+            answer = read(engine, data, numbers)
     except MemoryError:
         answer = {"status": "unsupported", "reason": "too_complex"}
     except Exception:  # noqa: BLE001 - any fault means the photo cannot be read; the detail may quote it

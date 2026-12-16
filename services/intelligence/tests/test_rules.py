@@ -171,15 +171,15 @@ def test_instructions_in_a_document_are_only_text() -> None:
         ("A-2O41", False),
     ],
 )
-def test_a_photo_leaves_look_alike_numbers_to_the_reviewer(
+def test_a_picture_leaves_look_alike_numbers_to_the_reviewer(
     number: str, clear: bool
 ) -> None:
-    text = lines("Invoice No: " + number, "Total USD 11.10")
-    photo = read_fields(text, photo=True).draft
-    assert photo.invoiceNumber == (number if clear else None)
-    assert photo.total == "11.10"
+    text = "Invoice No: " + number + "\nTotal USD 11.10"
+    draft = read_fields(numbered_lines([text], pictures={1})).draft
+    assert draft.invoiceNumber == (number if clear else None)
+    assert draft.total == "11.10"
     # The text inside a PDF is exact, so nothing is in doubt there.
-    assert read_fields(text).draft.invoiceNumber == number
+    assert read_fields(numbered_lines([text])).draft.invoiceNumber == number
 
 
 def test_no_text_means_no_values() -> None:
