@@ -82,6 +82,7 @@ The platform focuses on purchase-cost intelligence and decision support. It is n
 | PDF text reading | T09 — sandboxed parser gives numbered text lines, up to 10 pages |
 | Photo and scanned PDF reading | T09 — RapidOCR in the same kind of sandbox, on this machine; turns sideways and upside-down pages |
 | Draft values from clear labels | T09 — fixed rules propose the invoice number, date, currency and total, each with the line it came from |
+| Encrypted backup and checked restore | T11 — local commands; a restore only goes into a new, separate copy |
 | Live model extraction | Planned (T10, after approval) |
 | Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
 | Margin dashboards, anomaly monitoring and procurement recommendations | Product direction; requires additional implementation and data |
@@ -534,6 +535,7 @@ docker run --rm --network none agentic-profit-intelligence-python:local
 | --- | --- |
 | Static checks | ESLint, TypeScript, Ruff and strict Pyright |
 | Financial and contract tests | Synthetic financial cases, schema and cross-language fixture consistency |
+| Backup and restore | A second disposable database must match the first in every row and rule; damaged backups are refused |
 | PostgreSQL integration | Disposable cluster, migrations/replay, cross-tenant isolation, permissions, pool reuse, rollback and composite keys |
 | Numerical boundaries | Exact threshold behavior including the documented 5.005% case |
 | Browser checks | Responsive review page across mobile, tablet and desktop; screenshots in `test-results/` |
@@ -712,6 +714,27 @@ A purchase that costs at least 5% more per unit than the last earlier one raises
 With a local owner or admin session, request `GET /api/v1/tenants/{tenantId}/exports/invoices`. The response is a UTF-8 CSV attachment with one row per effective approval and a fixed header. It preserves the stated total and currency from the approved invoice. An open or rejected amendment leaves the earlier approval in the export. Each authorized page issues an audit event.
 
 Use `limit` from 1 to 100 (default 100). When `X-Next-Cursor` is present, pass it as `after` on the next request. Each page reflects approvals current at the time of that request. Text fields are quoted, and spreadsheet formula prefixes are neutralized. Import identifier columns as text when a spreadsheet must display leading zeroes exactly.
+
+### Back up and restore
+
+The commands save the local tenant stack's database and uploaded invoice files. The database must be running, and people can keep working.
+
+```bash
+pnpm db:local:init                                          # creates the backup key once
+pnpm backup create                                          # saves into .tools/backups/<backup ID>
+pnpm backup restore <backup folder> --project <new name>    # fills a new, separate copy
+pnpm backup drill                                           # backs up, restores into a temporary copy, checks it, removes the copy
+```
+
+Use `--project` with `create` or `drill` for a stack that does not have the default name, and `--output` for another folder.
+
+- **Encrypted:** each part is encrypted with AES-256-GCM before it reaches the disk. A part that was changed, cut short or taken from another backup is refused before any of it is used.
+- **Never over existing data:** a restore stops if the project name already has a container, volume or network. There is no option to overwrite.
+- **Checked:** a restore compares every table, tenant policy, permission, function and constraint with the backup, and the SHA-256 of every invoice file. It then confirms that each workspace owner, for up to 50 workspaces, sees only their own invoices.
+
+Keep the key, `.tools/t03-local/backup-key`, in a safe place **away from the backups**. Without it a backup cannot be read, and anyone who has both can read everything. Copy backups to another machine as well, because a backup on the same disk is lost with it.
+
+Nothing runs on a schedule and old backups are not deleted. A restored copy uses the credentials in `.tools/t03-local`, not those from the time of the backup. On one development laptop, a drill with 98 rows and 10 files took about 31 seconds. That is a measurement of a small synthetic data set, not a recovery target.
 
 ### Verify manual invoice review
 
