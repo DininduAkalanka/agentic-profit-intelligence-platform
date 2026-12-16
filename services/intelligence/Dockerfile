@@ -1,13 +1,11 @@
-FROM node:24.23.0-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS node
-FROM python:3.12.16-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89 AS tools
-# Security fixes newer than the base image, as minimum versions: Alpine keeps only the latest build of each package,
-# so an exact pin breaks the build as soon as a newer fix is published.
-RUN apk add --no-cache --upgrade 'libstdc++>=15.2.0-r5' 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' \
-    'ssl_client>=1.37.0-r32' 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' 'krb5-libs>=1.22.3-r0'
+# Debian, because ONNX Runtime publishes no build for Alpine.
+FROM node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS node
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS tools
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
-RUN printf '%s\n' 'uv==0.13.12 --hash=sha256:e5f0790f65cd19bd5c3ec442887559f427f230ff079b40f6410c5bdbfe2942ce --hash=sha256:ea089187bcc07ea7556072c008be5d29c527dfa697386dc49afe82a5ea3632b4' | pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
-RUN adduser -D -u 10001 worker
-ENV UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/home/worker/venv PYTHONDONTWRITEBYTECODE=1
+RUN printf '%s\n' 'uv==0.13.12 --hash=sha256:ea089187bcc07ea7556072c008be5d29c527dfa697386dc49afe82a5ea3632b4 --hash=sha256:b474962e22ab0a1ee00921698763df427e944c166e27b0699c7f87db4dc80f7a --hash=sha256:2339b389eb42ab303e0e9fd9990c94a410d9cdbafa0b5a564cdd9773c893a0b6' | pip install --no-cache-dir --only-binary=:all: --require-hashes -r /dev/stdin
+RUN useradd --uid 10001 --create-home worker
+ENV UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/home/worker/venv PYTHONDONTWRITEBYTECODE=1 \
+    ORT_DISABLE_TELEMETRY=1
 WORKDIR /workspace
 USER worker
 

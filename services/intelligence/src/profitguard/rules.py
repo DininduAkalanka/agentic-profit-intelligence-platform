@@ -102,8 +102,21 @@ def _single(candidates: Iterable[Candidate]) -> tuple[SourceLine, str] | None:
     return None if value is None else (line, value)
 
 
-def _parse_number(text: str) -> str | None:
-    return text if _NUMBER.fullmatch(text) else None
+def _parse_number(text: str, photo: bool) -> str | None:
+    if not _NUMBER.fullmatch(text) or (photo and _look_alike(text)):
+        return None
+    return text
+
+
+def _look_alike(text: str) -> bool:
+    """Whether a photo leaves the number in doubt. I, l and 1 are drawn the same in many fonts, and O and 0 nearly so."""
+    for part in re.split(r"[/_.\-]", text):
+        part = part.removeprefix("INV")
+        if re.search(r"[Il]|[A-Za-z]1|1[A-Za-z]", part):
+            return True
+        if re.search(r"[Oo]", part) and re.search(r"[0-9]", part):
+            return True
+    return False
 
 
 def _parse_amount(text: str, after: list[str]) -> str | None:
@@ -181,10 +194,10 @@ def _currency(lines: tuple[SourceLine, ...]) -> tuple[SourceLine, str] | None:
     return single if single and single[1] in ("USD", "LKR") else None
 
 
-def read_fields(lines: tuple[SourceLine, ...]) -> Answer:
+def read_fields(lines: tuple[SourceLine, ...], photo: bool = False) -> Answer:
     found = {
         "invoiceNumber": _single(
-            (line, _parse_number(value))
+            (line, _parse_number(value, photo))
             for line, value, _ in _labelled(lines, _NUMBER_LABEL)
         ),
         "date": _single(
@@ -213,4 +226,5 @@ class RulesProvider:
     """Answers like a model would, so the same validation applies."""
 
     def extract(self, request: ExtractionRequest, repair: str | None) -> str:
-        return read_fields(request.lines).model_dump_json()
+        photo = request.media_type != "application/pdf"
+        return read_fields(request.lines, photo).model_dump_json()

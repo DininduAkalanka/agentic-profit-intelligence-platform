@@ -1,7 +1,7 @@
 """Text of an uploaded file, as numbered lines that a proposal can cite (docs/05, engineering context rules).
 
-A PDF is parsed only in the locked-down process of pdf_sandbox. Its answer is checked here as untrusted data: limits are
-enforced again, and a document over budget is refused rather than silently cut short.
+A file is read only in a locked-down process: pdf_sandbox for a PDF, ocr_sandbox for a photo. The answer is checked here
+as untrusted data: limits are enforced again, and a document over budget is refused rather than silently cut short.
 """
 
 import subprocess
@@ -14,8 +14,12 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
-PARSER = Path(__file__).with_name("pdf_sandbox.py")
-PARSE_SECONDS = 20.0
+# The script that reads each type, and how long it may take.
+READERS = {
+    "application/pdf": (Path(__file__).with_name("pdf_sandbox.py"), 20.0),
+    "image/jpeg": (Path(__file__).with_name("ocr_sandbox.py"), 45.0),
+    "image/png": (Path(__file__).with_name("ocr_sandbox.py"), 45.0),
+}
 MAX_PAGES = 10
 MAX_TEXT = 200_000
 MAX_LINES = 2_000
@@ -145,14 +149,17 @@ def read_document(
     media_type: str,
     data: bytes,
     *,
-    seconds: float = PARSE_SECONDS,
-    parser: Path = PARSER,
+    seconds: float | None = None,
+    parser: Path | None = None,
 ) -> tuple[SourceLine, ...]:
-    """The text lines of a PDF. Empty for an image or a scanned PDF, which need OCR."""
-    if media_type != "application/pdf":
-        return ()
+    """The text lines of a PDF or a photo. Empty for a scanned PDF, whose pages are pictures."""
+    if media_type not in READERS:
+        raise DocumentError("unsupported_document", "unknown_type")
+    default_parser, default_seconds = READERS[media_type]
     try:
-        answer = _ANSWER.validate_json(_run_parser(data, seconds, parser))
+        answer = _ANSWER.validate_json(
+            _run_parser(data, seconds or default_seconds, parser or default_parser)
+        )
     except ValidationError:
         raise ParserUnavailable from None
     if isinstance(answer, _Refused):
