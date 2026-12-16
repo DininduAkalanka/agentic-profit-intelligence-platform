@@ -56,6 +56,9 @@ try {
   const vitest = fileURLToPath(new URL('../../../node_modules/vitest/vitest.mjs', import.meta.url));
   localCli(vitest, ['run','--config','vitest.integration.config.ts'], root,
     { ...process.env, T03_TEST_RUN_ID: name, T03_TEST_DATABASE_URL: runtimeUrl, T03_FIXTURE_OWNER_URL: ownerUrl });
+  // Back up this database, now full of synthetic records, and restore it into a second disposable one.
+  const { runBackup } = await import('./test-backup.ts');
+  await runBackup(image, containerId);
   if (process.argv.includes('--browser')) {
     const { runBrowser } = await import('./test-browser.mjs');
     await runBrowser(root, runtimeUrl, name);

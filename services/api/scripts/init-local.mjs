@@ -21,7 +21,7 @@ if (process.platform === 'win32') {
   chmodSync(directory,0o700);
 }
 function save(name, content, flag = 'w') {
-  writeFileSync(new URL(name, directory),content, { encoding:'utf8', mode:name.endsWith('.token') ? 0o600 : 0o644, flag });
+  writeFileSync(new URL(name, directory),content, { encoding:'utf8', mode:name.endsWith('.token') || name === 'backup-key' ? 0o600 : 0o644, flag });
 }
 function secret(name) {
   const path = new URL(name, directory);
@@ -33,6 +33,8 @@ function secret(name) {
 secret('bootstrap-password');
 // The extraction worker's own secret, shared only by the API and the worker container.
 secret('worker-token');
+// Encrypts the backups. No container gets it.
+secret('backup-key');
 for (const [role,name] of [['profitguard_owner','owner'],['profitguard_app','runtime']]) {
   save(name + '-url','postgresql://' + role + ':' + secret(name + '-password') + '@database:5432/profitguard');
 }
