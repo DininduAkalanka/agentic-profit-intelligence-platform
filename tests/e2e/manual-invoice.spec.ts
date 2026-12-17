@@ -160,7 +160,7 @@ test('leaving the page asks first only when there is unsaved work', async ({ pag
   await expect(page.getByLabel('Invoice number')).toHaveValue('SYN-EDITED');
   await page.getByRole('button', { name: 'Discard changes' }).click();
   await page.getByRole('link', { name: 'ProfitGuard AI' }).click();
-  await expect(page.getByRole('heading', { name: 'Invoice review' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'See every price rise on your supplier invoices.' })).toBeVisible();
   expect(prompts).toEqual(['beforeunload']);
 });
 

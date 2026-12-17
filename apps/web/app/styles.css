@@ -73,3 +73,4 @@ details p { padding-bottom: 8px; color: var(--muted); font-size: 14px; }
   details { margin-inline: 16px; }
   .paper-meta { margin-block: 22px; }
 }
+.masthead a.brand { color: inherit; text-decoration: none; }

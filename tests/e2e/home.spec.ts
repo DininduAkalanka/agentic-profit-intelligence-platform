@@ -6,7 +6,7 @@ for (const width of [360, 768, 1440]) {
     const unexpectedRequests: string[] = [];
     await page.route('**/*', async route => {
       const origin = new URL(route.request().url()).origin;
-      if (origin !== 'http://127.0.0.1:3000') {
+      if (origin !== new URL(testInfo.project.use.baseURL ?? 'http://127.0.0.1:3000').origin) {
         unexpectedRequests.push(origin);
         await route.abort();
       } else {
@@ -20,7 +20,7 @@ for (const width of [360, 768, 1440]) {
         pageErrors.push(message.text());
       }
     });
-    const response = await page.goto('/');
+    const response = await page.goto('/demo');
     expect(response?.headers()['content-security-policy']).toMatch(/script-src [^;]*'nonce-/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Invoice review');
     await expect(page.getByText('Synthetic demo', { exact: true })).toBeVisible();

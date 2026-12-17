@@ -22,4 +22,5 @@ export function proxy(request: NextRequest) {
   return response;
 }
 
-export const config = { matcher: ['/', '/invoices/:path*'] };
+// Every page of the site and the workspace. Static files and images are served without a policy.
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };
