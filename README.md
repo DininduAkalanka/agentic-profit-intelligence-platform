@@ -426,7 +426,9 @@ docker compose up --build --detach --wait
 
 | Interface | URL |
 | --- | --- |
-| Invoice review | <http://127.0.0.1:3000/> |
+| Website | <http://127.0.0.1:3000/> |
+| Sample invoice (made-up data) | <http://127.0.0.1:3000/demo> |
+| Invoice workspace | <http://127.0.0.1:3000/invoices> |
 | API liveness | <http://127.0.0.1:3001/api/v1/health> |
 | API readiness | <http://127.0.0.1:3001/api/v1/health/ready> |
 

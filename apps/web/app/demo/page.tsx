@@ -1,3 +1,7 @@
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = { title: 'Sample invoice' };
+
 export const dynamic = 'force-dynamic';
 
 const invoice = {
@@ -18,7 +22,7 @@ export default function Home() {
       <a className="skip" href="#review">Skip to invoice review</a>
       <header className="masthead">
         <div className="rail mast-inner">
-          <div className="brand"><span className="brand-mark" aria-hidden="true" />ProfitGuard AI</div>
+          <a className="brand" href="/"><span className="brand-mark" aria-hidden="true" />ProfitGuard AI</a>
           <span className="mode"><i aria-hidden="true" />Synthetic demo</span>
         </div>
       </header>
