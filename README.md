@@ -83,6 +83,7 @@ The platform focuses on purchase-cost intelligence and decision support. It is n
 | Photo and scanned PDF reading | T09 — RapidOCR in the same kind of sandbox, on this machine; turns sideways and upside-down pages |
 | Draft values from clear labels | T09 — fixed rules propose the invoice number, date, currency and total, each with the line it came from |
 | Encrypted backup and checked restore | T11 — local commands; a restore only goes into a new, separate copy |
+| Speed test | T11 — local command that measures a throwaway synthetic copy; first results below |
 | Live model extraction | Planned (T10, after approval) |
 | Multi-agent orchestration and live model inference | Proposed; not implemented in reviewed scaffold |
 | Margin dashboards, anomaly monitoring and procurement recommendations | Product direction; requires additional implementation and data |
@@ -735,6 +736,39 @@ Use `--project` with `create` or `drill` for a stack that does not have the defa
 Keep the key, `.tools/t03-local/backup-key`, in a safe place **away from the backups**. Without it a backup cannot be read, and anyone who has both can read everything. Copy backups to another machine as well, because a backup on the same disk is lost with it.
 
 Nothing runs on a schedule and old backups are not deleted. A restored copy uses the credentials in `.tools/t03-local`, not those from the time of the backup. On one development laptop, a drill with 98 rows and 10 files took about 31 seconds. That is a measurement of a small synthetic data set, not a recovery target.
+
+### Measure speed
+
+```bash
+pnpm db:local:init
+pnpm loadtest            # about 6 minutes; needs Docker and the Playwright Chromium installation
+```
+
+The command starts its own throwaway copy of the stack under a random name and removes it at the end. It has no address option, so it cannot load any other system. It fills 5 synthetic workspaces with 2,000 approved invoices each (5 lines per invoice), then runs 5, 20 and 50 users for 30 seconds each. Every user waits 0.5 to 1.5 seconds between requests: 25% invoice list, 25% invoice, 20% dashboard, 10% price history, 10% price alerts and 10% saving a draft. It then queues 10 and 50 one-page PDF files and 10 photos for the worker. To keep the test offline, the virus scanner is left out and its verdict is written directly; scan time is not measured. Each run writes a full report, with the machine and the data size, to `.tools/load/`. Options such as `--users 5,20` and `--seconds 60` change the workload.
+
+First results, from two runs on one laptop (Intel Core i5-1155G7, 8 threads, 12 GB, Docker Desktop on Windows) on 17 December 2026. The second run started with the machine 17% busy; during the first, other programs were running. Ranges cover both runs. No request failed in either run.
+
+| Users | Requests per second | Invoice and list p95 | Dashboard p95 | Price history and alerts p95 | Saving p95 |
+| --- | --- | --- | --- | --- | --- |
+| 5 | 4 | 53–97 ms | 465–491 ms | 409–647 ms | 93–230 ms |
+| 20 | 15–16 | 188–267 ms | 699–743 ms | 513–800 ms | 293–395 ms |
+| 50 | 26–28 | 1.1–1.2 s | 1.7–1.8 s | 1.6–1.7 s | 1.3–1.4 s |
+
+| Queued for one worker | All ready after | Per file |
+| --- | --- | --- |
+| 10 PDF files | 12.6–15.2 s | about 1 s |
+| 50 PDF files | 39–63 s | about 1 s |
+| 10 photos | 64–98 s | 6–10 s |
+
+What this shows:
+
+- **5 users:** the invoice, list, saving and dashboard meet the proposed targets in docs/18 (300 ms, and 700 ms for the dashboard). Price history and alerts take up to 647 ms. Everything stays under the pilot limit of 2 seconds for the dashboard.
+- **20 users:** most targets are missed by a small margin (dashboard up to 743 ms, saving up to 395 ms).
+- **At 50 users the database is the limit:** it used all 8 processor threads. The price history, alerts and dashboard recompute every price comparison over all 10,000 invoice lines on each request.
+- **The queue is first come, first served, with one worker.** A single invoice is ready within seconds, but the 50th PDF or the 10th photo waits for those ahead of it. The worker reads one file at a time on purpose, to stay within its memory limit.
+- An idle worker now checks for work every 2 to 3 seconds. Before this change it slowed down to one check every 30 to 45 seconds, so the first invoice after a quiet spell could wait that long.
+
+These are measurements of one laptop with synthetic data, not promises for a hosted service.
 
 ### Verify manual invoice review
 

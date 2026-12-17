@@ -30,6 +30,9 @@ from profitguard.rules import RulesProvider
 
 MAX_SOURCE_BYTES = 10 * 1024 * 1024
 HEARTBEAT_SECONDS = 30.0
+# How long a new invoice can wait for an idle worker. Asking is one small query, so this does not grow.
+IDLE_SECONDS = 2.0
+OUTAGE_SECONDS = 30.0
 
 
 class ApiError(Exception):
@@ -241,6 +244,17 @@ def settings_from_env(env: Mapping[str, str]) -> tuple[str, str]:
     return env.get("WORKER_API_URL", "http://api:3001"), token
 
 
+def next_pause(outcome: str, pause: float) -> float:
+    """Seconds to wait before asking for work again. Only an unreachable API is asked less and less often."""
+    if outcome == "idle":
+        return IDLE_SECONDS
+    return (
+        min(max(pause * 2, IDLE_SECONDS), OUTAGE_SECONDS)
+        if outcome == "unavailable"
+        else 0.0
+    )
+
+
 def main() -> None:
     base_url, token = settings_from_env(os.environ)
     client = ApiClient(base_url, token)
@@ -252,7 +266,7 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
-    idle = 2.0
+    pause = 0.0
     log("worker_started", mode="mock", reader="rules")
     while not stop.is_set():
         try:
@@ -263,13 +277,11 @@ def main() -> None:
                 kind=type(error).__name__,
                 status=getattr(error, "status", None),
             )
-            outcome = "idle"
-        if outcome == "idle":
-            # Back off while there is no work, with jitter, so workers do not poll in step.
-            stop.wait(idle + random.uniform(0, idle / 2))
-            idle = min(idle * 2, 30.0)
-        else:
-            idle = 2.0
+            outcome = "unavailable"
+        pause = next_pause(outcome, pause)
+        if pause:
+            # With jitter, so workers do not ask in step.
+            stop.wait(pause + random.uniform(0, pause / 2))
     log("worker_stopped")
 
 
