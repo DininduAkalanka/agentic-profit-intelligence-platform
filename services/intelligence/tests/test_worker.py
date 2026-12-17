@@ -9,7 +9,13 @@ import pytest
 
 from profitguard.extraction import ExtractionRequest, MockProvider
 from profitguard.rules import RulesProvider
-from profitguard.worker import ApiClient, ApiError, process_one, settings_from_env
+from profitguard.worker import (
+    ApiClient,
+    ApiError,
+    next_pause,
+    process_one,
+    settings_from_env,
+)
 from tests.pdf_files import INVOICE, pdf
 
 WORKER_TOKEN = "w" * 43
@@ -92,6 +98,19 @@ def routes(fake: FakeApi) -> list[str]:
 
 def no_sleep(_: float) -> None:
     pass
+
+
+def test_a_new_invoice_never_waits_long_for_an_idle_worker() -> None:
+    pause, outage = 0.0, list[float]()
+    for _ in range(50):
+        pause = next_pause("idle", pause)
+        assert pause == 2.0
+    for _ in range(6):
+        pause = next_pause("unavailable", pause)
+        outage.append(pause)
+    assert outage == [4.0, 8.0, 16.0, 30.0, 30.0, 30.0]
+    assert next_pause("idle", pause) == 2.0
+    assert next_pause("proposed", pause) == 0.0
 
 
 def test_idle_when_no_job_is_ready(api: tuple[FakeApi, ApiClient]) -> None:
