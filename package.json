@@ -12,6 +12,7 @@
     "typecheck": "pnpm -r typecheck && tsc -p tests/tsconfig.json",
     "db:local:init": "node services/api/scripts/init-local.mjs",
     "backup": "node services/api/scripts/backup-cli.ts",
+    "loadtest": "node services/api/scripts/load-test.ts",
     "test:integration": "pnpm --filter @profitguard/api test:integration",
     "test": "pnpm --filter @profitguard/api db:generate && vitest run",
     "contracts:generate": "node packages/contracts/src/generate.ts",
