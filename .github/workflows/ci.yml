@@ -68,3 +68,19 @@ jobs:
         run: docker run --rm --network none profitguard-python:ci uv run --locked pyright
       - name: Tests
         run: docker run --rm --network none profitguard-python:ci
+
+  security:
+    name: Security scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Scan the source tree and every image
+        # Trivy is pinned by digest. It fails on fixable high or critical findings, any secret and high configuration findings.
+        run: node services/api/scripts/security-scan.ts --output "$RUNNER_TEMP/scans" --cache "$RUNNER_TEMP/trivy-cache"

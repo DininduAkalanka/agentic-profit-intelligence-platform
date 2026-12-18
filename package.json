@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "packageManager": "pnpm@12.21.0",
   "engines": {
-    "node": "24.23.0"
+    "node": "24.24.0"
   },
   "scripts": {
     "lint": "eslint apps/web/proxy.ts apps/web/app apps/web/tests services/api/src services/api/tests services/api/scripts services/api/prisma.config.ts vitest.integration.config.ts packages/contracts/src packages/financial-domain/src tests playwright.config.ts vitest.config.ts --max-warnings=0",
@@ -13,6 +13,7 @@
     "db:local:init": "node services/api/scripts/init-local.mjs",
     "backup": "node services/api/scripts/backup-cli.ts",
     "loadtest": "node services/api/scripts/load-test.ts",
+    "scan": "node services/api/scripts/security-scan.ts",
     "test:integration": "pnpm --filter @profitguard/api test:integration",
     "test": "pnpm --filter @profitguard/api db:generate && vitest run",
     "contracts:generate": "node packages/contracts/src/generate.ts",

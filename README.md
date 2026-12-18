@@ -6,7 +6,7 @@ The Agentic Profit Intelligence Platform is a multi-tenant software-as-a-service
 
 The design separates probabilistic AI assistance from deterministic financial calculations and authorized business decisions. Financial results should be reproducible from source records; uncertain information should be reviewed, not invented.
 
-![Stage](https://img.shields.io/badge/stage-development-blue) ![Node.js](https://img.shields.io/badge/Node.js-24.23.0-339933) ![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178C6) ![Python](https://img.shields.io/badge/Python-3.12-3776AB) ![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL-4169E1)
+![Stage](https://img.shields.io/badge/stage-development-blue) ![Node.js](https://img.shields.io/badge/Node.js-24.24.0-339933) ![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178C6) ![Python](https://img.shields.io/badge/Python-3.12-3776AB) ![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL-4169E1)
 
 > **Development status:** This review branch adds T04 manual invoice entry, reconciliation, approval, rejection and amendments to the T01–T03 local foundation. The demo uses synthetic sessions and data. Hosted identity, uploads and live inference remain planned.
 
@@ -325,7 +325,7 @@ Versions below are drawn from repository manifests, not recommendations to insta
 | --- | --- | --- |
 | Web | Next.js 16.4.6, React 19.3.1 | Review interface and web application |
 | Styling | Tailwind CSS 4.3.5 | UI styling toolchain |
-| Language | TypeScript 5.9.3, Node.js 24.23.0 | Shared types, API and web runtime |
+| Language | TypeScript 5.9.3, Node.js 24.24.0 | Shared types, API and web runtime |
 | API | NestJS 12.6.3, Fastify 5.12.8 | HTTP application and transport |
 | Validation and identity | Zod 4.6.7, jose 6.2.19 | Runtime validation and token handling |
 | Persistence | PostgreSQL, Prisma 7.10.1, adapter-pg | Relational data and migrations |
@@ -412,7 +412,7 @@ Errors use `application/problem+json` with a `traceId`. For a 5xx error, search 
 ### Prerequisites
 
 - Git and Docker with Docker Compose v2 and a running Linux-container engine.
-- Node.js 24.23.0 and pnpm 12.21.0 for native workspace commands and the tenant initializer.
+- Node.js 24.24.0 and pnpm 12.21.0 for native workspace commands and the tenant initializer.
 - Sufficient network access for the initial dependency/image downloads. On Windows, use Docker Desktop in Linux-container mode.
 - Free local ports 3000 and 3001.
 
@@ -785,6 +785,35 @@ About the invoice queue:
 - An idle worker now checks for work every 2 to 3 seconds. Before this change it slowed down to one check every 30 to 45 seconds, so the first invoice after a quiet spell could wait that long.
 
 These are measurements of one laptop with synthetic data, not promises for a hosted service.
+
+### Scan for known vulnerabilities and secrets
+
+```bash
+pnpm scan                          # about 20 minutes; needs Docker
+pnpm scan --only source,api        # some targets only
+```
+
+The command builds every image of the stack (API, web, migrate, ingress, database and worker) and scans each one, plus the source tree, with Trivy 0.76.2 pinned by digest. The source scan covers the pnpm and uv lock files, secrets, and Docker and Compose settings. CI runs the same command on every push and pull request, in the **Security scan** job.
+
+It fails on:
+
+- a high or critical finding in a package that has a fixed version,
+- any detected secret, whatever its severity (the report names the rule and the line, never the value),
+- a failed high or critical configuration check.
+
+High or critical findings without a fixed version are listed but do not fail the scan, because there is nothing to apply yet. Full reports are written to `.tools/scans/latest`.
+
+Results on 18 December 2026, after this change:
+
+| Target | Blocking | High without a fix | Medium | Low |
+| --- | ---: | ---: | ---: | ---: |
+| Source tree | 0 | 0 | 0 | 0 |
+| API, web, migrate (each) | 0 | 0 | 27 | 12 |
+| Ingress | 0 | 0 | 9 | 0 |
+| Database | 0 | 0 | 0 | 0 |
+| Worker | 0 | 49 | 73 | 69 |
+
+Before the change the same policy found 3 to 11 blocking findings in each of the five images scanned (API, web, ingress, database and worker). They included the two OpenSSL findings open since T01, which now have fixes. Node.js bundles its own copy of OpenSSL, which an image scan does not see, so Node moved from 24.23.0 (OpenSSL 3.5.9) to the 24.24.0 security release (OpenSSL 3.5.10). The web and API base image moved to the newest distroless digest. Alpine and Debian packages take their published fixes during the build. The worker image no longer contains Node, which only the Python checks need. The 49 worker findings without a fix are in Debian base packages (util-linux, ncurses, SQLite, systemd libraries, Perl, dpkg). The worker opens no port, and they stay on the watch list until Debian publishes fixes.
 
 ### Verify manual invoice review
 
