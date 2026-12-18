@@ -76,4 +76,11 @@ describe('job progress', () => {
     expect(jobLabel({ ...source, scan: 'failed' })).toMatch(/could not check this file.*Type the invoice in/);
     expect(jobLabel({ ...source, scan: 'pending', job: 'awaiting_scan' })).toMatch(/Waiting for a virus scan/);
   });
+
+  it('says when the file was deleted after the retention period, whatever happened before', () => {
+    const source = { mediaType: 'application/pdf' as const, bytes: 1, sha256: '0'.repeat(64), jobId: 'j', scan: 'clean' as const, expired: true };
+    for (const job of ['needs_review', 'failed'] as const) {
+      expect(jobLabel({ ...source, job })).toMatch(/file was deleted after the retention period.*typed in or approved stays/);
+    }
+  });
 });

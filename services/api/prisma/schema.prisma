@@ -309,6 +309,8 @@ model SourceFile {
   scanAfter  DateTime       @default(dbgenerated("now()")) @map("scan_after") @db.Timestamptz(3)
   scannedAt  DateTime?      @map("scanned_at") @db.Timestamptz(3)
   scanEngine String?        @map("scan_engine")
+  // Set when the file itself was deleted after the retention period; this row stays as the record.
+  removedAt  DateTime?      @map("removed_at") @db.Timestamptz(3)
   uploadedBy String         @map("uploaded_by") @db.Uuid
   createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   document   ManualDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict)
@@ -317,6 +319,7 @@ model SourceFile {
 
   @@id([tenantId, documentId])
   @@index([tenantId, sha256], map: "source_files_hash")
+  @@index([createdAt], map: "source_files_expiry")
   @@map("source_files")
 }
 

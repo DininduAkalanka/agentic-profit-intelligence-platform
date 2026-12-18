@@ -153,7 +153,7 @@ FROM objects GROUP BY kind ORDER BY kind;
 `;
 
 // Every invoice file the database names, as its path in the store and its SHA-256.
-const FILES = "SELECT 'file objects/' || tenant_id || '/' || storage_key || ' ' || sha256 FROM public.source_files;";
+const FILES = "SELECT 'file objects/' || tenant_id || '/' || storage_key || ' ' || sha256 FROM public.source_files WHERE removed_at IS NULL;";
 
 const lines = (text: string, kind = /^(?:table|rules) /) => text.split('\n').map(line => line.trim()).filter(line => kind.test(line));
 export const fingerprint = async (container: string) => lines(await sql(container, FINGERPRINT));
