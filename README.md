@@ -721,6 +721,21 @@ With a local owner or admin session, request `GET /api/v1/tenants/{tenantId}/exp
 
 Use `limit` from 1 to 100 (default 100). When `X-Next-Cursor` is present, pass it as `after` on the next request. Each page reflects approvals current at the time of that request. Text fields are quoted, and spreadsheet formula prefixes are neutralized. Import identifier columns as text when a spreadsheet must display leading zeroes exactly.
 
+### Compare readers on synthetic invoices
+
+`pnpm ai:eval` reads 10 made-up invoices and compares the answers with known values. It reports how many header fields (invoice number, date, currency and total) and item lines were right, wrong or left blank. A wrong value counts separately from a blank, because a confident wrong number costs an owner more.
+
+```bash
+pnpm ai:eval --provider rules                       # the rules reader, with no network at all
+pnpm ai:eval --provider groq --key <key file>       # a live model, only for this comparison
+```
+
+The rules reader got 39 of 40 header fields right and none wrong. It does not read item lines (0 of 17). Its one blank was a total labelled "Amount due".
+
+The live run is the only place a model is called; the worker in Docker Compose still refuses live settings. It uses Groq's `openai/gpt-oss-20b` (default) or `openai/gpt-oss-120b` with strict structured output, at `api.groq.com` only, with no proxy or redirect. It sends the numbered text lines without lines that look like bank, card, email or phone details, never the file. A run makes at most 2 calls per invoice and 2,000 output tokens per call, and stops at the first rate limit or rejected key. The key stays in its file, mounted read-only, and is never printed. Reports are saved in `.tools/ai-eval/`.
+
+Use a free Groq account without a payment card, with Zero Data Retention switched on. The comparison uses synthetic invoices only; real invoices need a separate approval.
+
 ### Back up and restore
 
 The commands save the local tenant stack's database and uploaded invoice files. The database must be running, and people can keep working.

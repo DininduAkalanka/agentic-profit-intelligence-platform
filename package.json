@@ -14,6 +14,7 @@
     "backup": "node services/api/scripts/backup-cli.ts",
     "loadtest": "node services/api/scripts/load-test.ts",
     "scan": "node services/api/scripts/security-scan.ts",
+    "ai:eval": "node services/api/scripts/ai-eval.ts",
     "workspace:delete": "node services/api/scripts/workspace-delete-cli.ts",
     "test:integration": "pnpm --filter @profitguard/api test:integration",
     "test": "pnpm --filter @profitguard/api db:generate && vitest run",
