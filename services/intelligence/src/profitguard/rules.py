@@ -1,7 +1,8 @@
 """Reads clearly labelled invoice fields with fixed rules: no model, no network, no guessing.
 
-This is the baseline that a model must beat (engineering rules). It proposes only the invoice number, date, currency and
-total, and only when the document states each one once and unambiguously. Anything else stays null for the reviewer:
+This is the baseline that a model must beat (engineering rules). It proposes the invoice number, date, currency and
+total only when the document states each one once and unambiguously. It proposes item lines (quantity, unit and amount)
+only when every one of them reads cleanly and together they add up exactly to the stated total or sub-total. Anything else stays null for the reviewer:
 two different totals, a date such as 03/04/2026 that could be March or April, or a "$" that could be several currencies.
 The text is data. It is matched against these patterns and never followed.
 """
@@ -9,6 +10,7 @@ The text is data. It is matched against these patterns and never followed.
 import re
 from collections.abc import Iterable, Iterator
 from datetime import date
+from decimal import Decimal
 
 from profitguard.document import SourceLine
 from profitguard.extraction import ExtractionRequest
@@ -26,6 +28,17 @@ _NUMBER_LABEL = re.compile(
 )
 _DATE_LABEL = re.compile(
     r"(?:(?:invoice|issue|issued)\s+)?date(?:\s+of\s+issue|\s+issued)?", re.IGNORECASE
+)
+_SUBTOTAL_LABEL = re.compile(r"sub\s*-?\s*total", re.IGNORECASE)
+# "Rice  5  kg  12.50": a name, a quantity, a unit the app knows and the amount for the line.
+_ITEM = re.compile(
+    r"(?P<name>[A-Za-z][A-Za-z .'&()/-]*?)\s+(?P<quantity>(?:0|[1-9][0-9]{0,13})(?:\.[0-9]{1,6})?)\s*"
+    r"(?P<unit>kg|g|L|mL|ml|each)\s+(?P<amount>[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{1,2})?|[0-9]{1,14}(?:\.[0-9]{1,2})?)"
+)
+# Lines that change what the items add up to. With one of these, the sum check cannot be trusted.
+_ADJUSTMENT = re.compile(
+    r"discount|rebate|credit|deposit|freight|delivery|shipping|surcharge|fee",
+    re.IGNORECASE,
 )
 _GRAND_LABEL = re.compile(r"(?:grand|invoice)\s+total", re.IGNORECASE)
 _TOTAL_LABEL = re.compile(r"total(?:\s+(?:amount|due|payable))*", re.IGNORECASE)
@@ -194,6 +207,59 @@ def _currency(lines: tuple[SourceLine, ...]) -> tuple[SourceLine, str] | None:
     return single if single and single[1] in ("USD", "LKR") else None
 
 
+def _subtotal(lines: tuple[SourceLine, ...]) -> str | None:
+    found = [
+        (line, _canonical(_parse_amount(value, after)))
+        for line, value, after in _labelled(lines, _SUBTOTAL_LABEL)
+    ]
+    single = _single(found)
+    return None if single is None else single[1]
+
+
+def _items(
+    lines: tuple[SourceLine, ...], checks: tuple[str | None, ...]
+) -> list[tuple[SourceLine, dict[str, object]]]:
+    """Every item line, or none: they must all read cleanly and add up exactly to a total the document states."""
+    if any(line.picture for line in lines):
+        return []  # 1, l and I look alike in a picture, and a sum can still balance by chance
+    found: list[tuple[SourceLine, dict[str, object]]] = []
+    for line in lines:
+        match = _ITEM.fullmatch(" ".join(line.text.split()))
+        if match is None:
+            if _ADJUSTMENT.search(line.text) and any(
+                char.isdigit() for char in line.text
+            ):
+                return []
+            continue
+        if _TOTAL_LABEL.match(match["name"]) or _SUBTOTAL_LABEL.match(match["name"]):
+            continue
+        unit = {"ml": "mL"}.get(match["unit"], match["unit"])
+        amount = _canonical(match["amount"].replace(",", ""))
+        found.append(
+            (
+                line,
+                {
+                    "productId": None,
+                    "quantity": match["quantity"],
+                    "unit": unit,
+                    "subtotal": amount,
+                    "lineDiscount": None,
+                    "discountEligible": None,
+                    "tax": None,
+                    "taxTreatment": None,
+                },
+            )
+        )
+    if not found or len(found) > 100:
+        return []
+    added = sum((Decimal(str(item["subtotal"])) for _, item in found), Decimal(0))
+    return (
+        found
+        if any(check is not None and Decimal(check) == added for check in checks)
+        else []
+    )
+
+
 def read_fields(lines: tuple[SourceLine, ...]) -> Answer:
     found = {
         "invoiceNumber": _single(
@@ -208,18 +274,21 @@ def read_fields(lines: tuple[SourceLine, ...]) -> Answer:
         "total": _total(lines),
     }
     stated = {field: value for field, value in found.items() if value is not None}
+    total = found["total"]
+    items = _items(lines, (None if total is None else total[1], _subtotal(lines)))
     draft = unknown_proposal().model_dump() | {
         field: value for field, (_, value) in stated.items()
     }
-    return Answer.model_validate(
-        {
-            "draft": draft,
-            "evidence": [
-                Reference(field=field, lineId=line.id).model_dump()
-                for field, (line, _) in stated.items()
-            ],
-        }
-    )
+    draft["lines"] = [item for _, item in items]
+    evidence = [
+        Reference(field=field, lineId=line.id).model_dump()
+        for field, (line, _) in stated.items()
+    ]
+    evidence += [
+        Reference(field=f"lines.{index}", lineId=line.id).model_dump()
+        for index, (line, _) in enumerate(items)
+    ]
+    return Answer.model_validate({"draft": draft, "evidence": evidence})
 
 
 class RulesProvider:

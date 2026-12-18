@@ -36,12 +36,17 @@ def test_reads_clear_fields_and_cites_the_line_of_each() -> None:
         "USD",
         "1286.50",
     )
-    assert draft.lines == [] and draft.fees is None and draft.headerDiscount is None
+    # The one item adds up to the printed sub-total, so it is proposed; tax stays for the reviewer.
+    assert [(i.quantity, i.unit, i.subtotal, i.tax) for i in draft.lines] == [
+        ("5", "kg", "1250.50", None)
+    ]
+    assert draft.fees is None and draft.headerDiscount is None
     assert {item.field: item.text for item in result.proposal.evidence} == {
         "invoiceNumber": "Invoice No: INV-2041  Date: 2026-11-03",
         "date": "Invoice No: INV-2041  Date: 2026-11-03",
         "currency": "Item  Qty  Unit  Amount (USD)",
         "total": "Grand Total  USD  1,286.50",
+        "lines.0": "Rice  5  kg  1,250.50",
     }
 
 
@@ -187,3 +192,82 @@ def test_no_text_means_no_values() -> None:
         RulesProvider().extract(ExtractionRequest("job", "image/png", 1), None)
     )
     assert answer["evidence"] == [] and answer["draft"]["total"] is None
+
+
+def items(*texts: str) -> list[tuple[str | None, str | None, str | None]]:
+    return [
+        (line.quantity, line.unit, line.subtotal)
+        for line in read_fields(lines(*texts)).draft.lines
+    ]
+
+
+def test_reads_item_lines_only_when_they_add_up_to_the_stated_total() -> None:
+    assert items(
+        "Invoice No: ML-1",
+        "Basmati 10 kg 27.00",
+        "Cumin 500 g 6.10",
+        "Coconut milk 12 L 18.00",
+        "Eggs 360 each 64.80",
+        "Total USD 115.90",
+    ) == [
+        ("10", "kg", "27.00"),
+        ("500", "g", "6.10"),
+        ("12", "L", "18.00"),
+        ("360", "each", "64.80"),
+    ]
+    # Thousands separators are read, not copied.
+    assert items(
+        "Sugar 50 kg 18,750.00", "Dhal 20 kg 9,200.00", "Grand total LKR 27,950.00"
+    ) == [
+        ("50", "kg", "18750.00"),
+        ("20", "kg", "9200.00"),
+    ]
+
+
+def test_cites_each_item_line() -> None:
+    answer = read_fields(lines("Header", "Rice 5 kg 12.50", "Total USD 12.50"))
+    assert {item.field: item.lineId for item in answer.evidence}["lines.0"] == "p1-l2"
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        # Off by one cent: something is not read right, so no line is proposed.
+        ("Rice 5 kg 12.50", "Oil 2 L 7.00", "Total USD 19.51"),
+        # No total to check against.
+        ("Rice 5 kg 12.50", "Oil 2 L 7.00"),
+        # A line in a unit the app does not know leaves the rest unchecked.
+        ("Rice 5 kg 12.50", "Napkins 2 box 7.00", "Total USD 19.50"),
+        # A discount line changes the sum.
+        ("Rice 5 kg 12.50", "Discount -2.50", "Total USD 10.00"),
+        # Two totals disagree, so there is nothing to check against.
+        ("Rice 5 kg 12.50", "Total USD 12.50", "Total USD 21.50"),
+    ],
+)
+def test_leaves_items_for_the_reviewer_when_they_cannot_be_checked(
+    texts: tuple[str, ...],
+) -> None:
+    assert items(*texts) == []
+
+
+def test_header_fields_stay_when_items_are_left_out() -> None:
+    draft = read_fields(
+        lines("Invoice No: A-1", "Rice 5 kg 12.50", "Total USD 99.00")
+    ).draft
+    assert (draft.invoiceNumber, draft.total, draft.lines) == ("A-1", "99.00", [])
+
+
+def test_a_picture_with_look_alike_figures_never_gets_item_lines() -> None:
+    picture = tuple(
+        SourceLine(line.id, line.page, line.text, picture=True)
+        for line in lines("Rice 5 kg 12.50", "Total USD 12.50")
+    )
+    assert read_fields(picture).draft.lines == []
+
+
+def test_a_heading_without_an_amount_does_not_block_items() -> None:
+    assert items("Delivery note", "Flour 25 kg 21.25", "Total USD 21.25") == [
+        ("25", "kg", "21.25")
+    ]
+    # A delivery charge with an amount does.
+    assert items("Flour 25 kg 21.25", "Delivery 3.00", "Total USD 24.25") == []
