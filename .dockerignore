@@ -11,6 +11,7 @@
 !apps/web/app/**/*.tsx
 !apps/web/app/**/*.ts
 !apps/web/app/**/*.css
+!apps/web/app/icon.svg
 !packages/contracts/package.json
 !packages/contracts/src/*.ts
 !packages/financial-domain/src/*.ts

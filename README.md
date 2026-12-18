@@ -528,6 +528,26 @@ pnpm exec playwright install chromium --only-shell
 pnpm test:e2e
 ```
 
+### Every browser and device
+
+`pnpm test:browsers` runs the website and app tests against a stack that is already running at `http://127.0.0.1:3000`. It covers installed Chrome and Edge, Firefox, and Safari's engine (WebKit), on desktop and as a Pixel 7, an iPhone 15 and an iPad Pro 11. With `BROWSER_CHECK_TOKEN` set to a synthetic owner token, it also types in, approves and uploads an invoice through the real API and virus scanner, in a new workspace for each run.
+
+```bash
+pnpm db:local:init
+docker compose -f compose.yaml -f compose.tenancy.yaml -f compose.scan.yaml up --build -d --wait
+pnpm exec playwright install firefox webkit
+BROWSER_CHECK_TOKEN="$(cat .tools/t03-local/owner.token)" pnpm test:browsers
+```
+
+- The synthetic tokens expire after one hour. After `pnpm db:local:init` makes new ones, restart the API so it reads the new signing keys.
+- On Windows with Smart App Control on, WebKit is blocked from starting. Run the three WebKit projects in the official Playwright image instead, sharing the ingress container's network so the origin stays `127.0.0.1:3000`:
+
+```bash
+docker run --rm --ipc=host --network container:<project>-ingress-1 -e BROWSER_CHECK_TOKEN -v "$PWD:/src:ro" -w /work \
+  mcr.microsoft.com/playwright:v1.65.2-noble sh -c 'cp -r /src/tests /src/playwright.browsers.config.ts . &&
+  npm i --no-save @playwright/test@1.65.2 && npx playwright test -c playwright.browsers.config.ts --project=safari-webkit --project=iphone-15 --project=ipad-pro-11'
+```
+
 For Python checks after building the fixture image:
 
 ```bash

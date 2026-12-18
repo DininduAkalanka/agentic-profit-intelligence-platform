@@ -24,9 +24,11 @@ for (const width of [360, 768, 1440]) {
       expect(response?.headers()['content-security-policy']).toMatch(/script-src [^;]*'nonce-/);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      if (path === '/') await page.screenshot({ path: testInfo.outputPath('home.png'), fullPage: true });
     }
     expect(seen).toEqual({ outside: [], errors: [], sent: [] });
+    // After the check: in WebKit, Playwright's screenshot adds its own style, which this site's CSP rightly refuses.
+    await page.goto('/');
+    await page.screenshot({ path: testInfo.outputPath('home.png'), fullPage: true });
   });
 }
 
@@ -109,4 +111,16 @@ test('creating an account asks for a long password and sends nothing', async ({ 
   await expect(page.getByRole('status')).toContainText('Your account wasn’t created.');
   await expect(password).toHaveValue('');
   expect(seen).toEqual({ outside: [], errors: [], sent: [] });
+});
+
+// Browsers ask for a tab icon on every page; without one, Chrome and Edge log a 404 error.
+test('every page names a tab icon that loads from this site', async ({ page, request }) => {
+  for (const path of ['/', '/security', '/pilot', '/login', '/register', '/demo', '/invoices']) {
+    await page.goto(path);
+    const link = page.locator('head link[rel="icon"]').first();
+    await expect(link, path).toHaveAttribute('href', /^\/icon\.svg/);
+    const icon = await request.get((await link.getAttribute('href'))!);
+    expect(icon.status()).toBe(200);
+    expect(icon.headers()['content-type']).toContain('image/svg+xml');
+  }
 });
