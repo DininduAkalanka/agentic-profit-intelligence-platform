@@ -160,6 +160,7 @@ it('leases a job to one worker, serves its file and records a proposal for a per
   expect(await job(jobId)).toMatchObject({ state: 'needs_review', attempts: 1, leased: false });
 });
 
+// AI-02 (docs/10): a result with missing, extra or invented evidence is refused and the draft stays for manual entry.
 it('keeps the words behind each proposed value until a person changes it', async () => {
   const { documentId, jobId } = await queuedUpload();
   const current = (await claim())!;
@@ -194,6 +195,7 @@ it('keeps the words behind each proposed value until a person changes it', async
   expect(rows).toEqual([{ allowed: false }]);
 });
 
+// JOB-02 (docs/10): after a lease expires the job is claimed again and the old lease can no longer write.
 it('fences out an expired lease and stops after the second attempt', async () => {
   const { jobId } = await queuedUpload();
   const first = (await claim())!;

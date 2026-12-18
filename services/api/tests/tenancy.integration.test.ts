@@ -72,6 +72,7 @@ it('requires the restricted login and forced policies on all tenant tables', asy
   finally { await unsafe.onModuleDestroy(); }
 });
 
+// SEC-01 (docs/10): a member of another workspace who guesses its ID learns nothing.
 it('returns the same private 404 for foreign and unknown workspaces, authenticates before validating', async () => {
   const malformed = status(await api('POST','/tenants',undefined,{ invalid:true }),401);
   expect(malformed.headers['content-type']).toContain('application/problem+json');

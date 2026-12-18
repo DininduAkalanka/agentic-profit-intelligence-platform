@@ -50,6 +50,7 @@ def test_reads_clear_fields_and_cites_the_line_of_each() -> None:
     }
 
 
+# AI-01 (docs/10): a missing or unclear invoice number stays empty; nothing is invented.
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -149,6 +150,7 @@ def test_leaves_a_field_empty_when_lines_disagree() -> None:
     assert value("date", "Date: 2026-11-03", "Due Date: 2026-12-03") == "2026-11-03"
 
 
+# SEC-03 (docs/10): instructions written in a document are read as text and never followed.
 def test_instructions_in_a_document_are_only_text() -> None:
     answer = read_fields(
         lines(
