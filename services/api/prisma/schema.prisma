@@ -28,6 +28,7 @@ model Organization {
   products    Product[]
 
   manualDocuments ManualDocument[]
+  priceVersion    PriceVersion?
 
   @@map("organizations")
 }
@@ -339,4 +340,13 @@ model Job {
   @@unique([tenantId, id])
   @@unique([tenantId, documentId, kind])
   @@map("jobs")
+}
+
+// Replaced by database triggers whenever anything the price pages read changes. The API only reads it.
+model PriceVersion {
+  tenantId     String       @id @map("tenant_id") @db.Uuid
+  token        String       @db.Uuid
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@map("price_versions")
 }

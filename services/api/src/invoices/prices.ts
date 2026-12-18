@@ -3,6 +3,7 @@ import type { priceQuery, PriceObservation } from '@profitguard/contracts/prices
 import { compareCosts, unitCost } from '@profitguard/financial-domain';
 import { Prisma } from '../generated/prisma/client.js';
 import { failure } from '../tenancy/access.js';
+import { PriceCache } from './price-cache.js';
 
 type Source = { lineId: string; invoiceId: string; revision: number; invoiceNumber: string; date: string; netCost: string; baseQuantity: string };
 export type Row = Source & Pick<PriceObservation, 'currency' | 'baseUnit' | 'taxTreatment'>
@@ -21,11 +22,11 @@ export function observation(row: Row): PriceObservation {
     comparison: baseline && result.comparison ? { baseline: source(baseline), ...result.comparison } : null };
 }
 
-/** Prices come from the approved records on every read, so a backdated approval or an amendment
- * changes every later comparison at once. Nothing is stored that could go stale. */
+/** Prices are computed from the approved records, so a backdated approval or an amendment changes every later
+ * comparison at once. A computed page is reused only while nothing it reads has changed (cachedPrices). */
 export async function listPrices(tx: Prisma.TransactionClient, tenantId: string, query: Query) {
   await checkCursor(tx, tenantId, query.after);
-  const rows = await readPrices(tx, tenantId, query);
+  const rows = await cachedPrices(tx, tenantId, query);
   return { items: rows.slice(0, 100).map(observation), nextCursor: rows.length > 100 ? rows[99]!.lineId : null };
 }
 
@@ -44,6 +45,23 @@ const isIncrease = Prisma.sql`t.baseline_cost > 0
 
 type Query = z.infer<typeof priceQuery>;
 type AlertFilter = { status: string | null; lineId: string | null };
+
+const pages = new PriceCache<readonly Row[]>();
+
+/** readPrices for the read-only pages, reused while the workspace's price marker is unchanged. The marker is read
+ * first, in this transaction, so the rows computed after it include at least every change it stands for. Writers call
+ * readPrices directly. A workspace without a marker yet is computed every time. */
+export async function cachedPrices(tx: Prisma.TransactionClient, tenantId: string, query: Query, alerts?: AlertFilter): Promise<readonly Row[]> {
+  const [marker] = await tx.$queryRaw<{ token: string }[]>`SELECT token::text FROM public.price_versions WHERE tenant_id = ${tenantId}::uuid`;
+  if (!marker) return readPrices(tx, tenantId, query, alerts);
+  const { after = null, supplierId = null, productId = null, currency = null, from = null, to = null } = query;
+  const key = JSON.stringify([tenantId, marker.token, alertRule, after, supplierId, productId, currency, from, to, alerts?.status ?? null, alerts?.lineId ?? null, !!alerts]);
+  const kept = pages.get(key);
+  if (kept) return kept;
+  const rows = Object.freeze((await readPrices(tx, tenantId, query, alerts)).map(row => Object.freeze({ ...row, baseline: row.baseline && Object.freeze({ ...row.baseline }) })));
+  pages.set(key, rows);
+  return rows;
+}
 
 /** Returns up to 101 rows, newest first. With a filter, only the price increases that match it. */
 export async function readPrices(tx: Prisma.TransactionClient, tenantId: string, query: Query, alerts?: AlertFilter) {

@@ -762,11 +762,25 @@ First results, from two runs on one laptop (Intel Core i5-1155G7, 8 threads, 12 
 | 50 PDF files | 39–63 s | about 1 s |
 | 10 photos | 64–98 s | 6–10 s |
 
-What this shows:
+What the first results showed:
 
-- **5 users:** the invoice, list, saving and dashboard meet the proposed targets in docs/18 (300 ms, and 700 ms for the dashboard). Price history and alerts take up to 647 ms. Everything stays under the pilot limit of 2 seconds for the dashboard.
-- **20 users:** most targets are missed by a small margin (dashboard up to 743 ms, saving up to 395 ms).
-- **At 50 users the database is the limit:** it used all 8 processor threads. The price history, alerts and dashboard recompute every price comparison over all 10,000 invoice lines on each request.
+- **5 users:** the invoice, list, saving and dashboard met the proposed targets in docs/18 (300 ms, and 700 ms for the dashboard). Price history and alerts took up to 647 ms.
+- **20 and 50 users:** the database was the limit. One query, the price timeline behind the dashboard, price history and alerts, used 91% of database time, because each request recomputed every price comparison over all 10,000 invoice lines.
+
+**Reusing price pages (18 December 2026).** Prices are still computed from the approved invoices, but a computed page is now reused while nothing it reads has changed. Each workspace has a random marker in `price_versions`. Database triggers replace it in the same transaction as any change to an approved invoice, an invoice line, an alert decision, a supplier or a product. The API reads the marker first and reuses a page only under the same marker, so a reused page is never older than the data. Pages are private to one API process, one workspace and one set of filters, expire after 5 minutes and are capped at 200. Deciding an alert always recomputes. The application can read the marker but not write it.
+
+Same laptop and workload, one run, with the machine 13% busy before it started. No request failed.
+
+| Users | Requests per second | Invoice and list p95 | Dashboard p95 | Price history and alerts p95 | Saving p95 | Database CPU |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5 | 4.4 | 26–45 ms | 97 ms | 87–102 ms | 53 ms | 19% |
+| 20 | 18 | 21–27 ms | 28 ms | 16–17 ms | 51 ms | 20% |
+| 50 | 45 | 86–88 ms | 118 ms | 51–95 ms | 168 ms | 61% |
+
+Every target in docs/18 is now met at 50 users. This workload saves drafts but approves nothing during the run, so almost every price page is reused. In real use the first read after each approval or alert decision recomputes the page, which takes about 100 ms of database time for 10,000 lines.
+
+About the invoice queue:
+
 - **The queue is first come, first served, with one worker.** A single invoice is ready within seconds, but the 50th PDF or the 10th photo waits for those ahead of it. The worker reads one file at a time on purpose, to stay within its memory limit.
 - An idle worker now checks for work every 2 to 3 seconds. Before this change it slowed down to one check every 30 to 45 seconds, so the first invoice after a quiet spell could wait that long.
 

@@ -2,7 +2,7 @@ import type { z } from 'zod';
 import type { alertDecision, alertQuery, PriceAlert } from '@profitguard/contracts/prices';
 import type { Prisma } from '../generated/prisma/client.js';
 import { failure } from '../tenancy/access.js';
-import { alertRule, checkCursor, observation, readPrices, type Row } from './prices.js';
+import { alertRule, cachedPrices, checkCursor, observation, readPrices, type Row } from './prices.js';
 import { requireReviewer } from './review.js';
 
 type Tx = Prisma.TransactionClient;
@@ -17,7 +17,7 @@ function alert(row: Row): PriceAlert[] {
 
 export async function listAlerts(tx: Tx, tenantId: string, query: z.infer<typeof alertQuery>) {
   await checkCursor(tx, tenantId, query.after);
-  const rows = await readPrices(tx, tenantId, query, { status: query.status ?? null, lineId: null });
+  const rows = await cachedPrices(tx, tenantId, query, { status: query.status ?? null, lineId: null });
   return { items: rows.slice(0, 100).flatMap(alert), nextCursor: rows.length > 100 ? rows[99]!.lineId : null };
 }
 
