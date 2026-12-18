@@ -62,6 +62,7 @@ function internalPaths() {
     '/api/v1/internal/jobs/claim': operation('claimJob', 'Lease the next job whose file was scanned clean, or return null.', 'ClaimResult'),
     '/api/v1/internal/jobs/{id}/heartbeat': operation('renewJobLease', 'Extend a current lease.', 'LeaseRenewal', 'LeaseInput'),
     '/api/v1/internal/jobs/{id}/source': operation('readJobSource', 'Read the leased job\'s file.', null, 'LeaseInput'),
+    '/api/v1/internal/jobs/{id}/reserve': operation('reserveModelTokens', 'Reserve tokens before one model call. A refusal ends the lease and parks the job as quota_blocked.', 'TokenAllowance', 'TokenReservation'),
     '/api/v1/internal/jobs/{id}/result': operation('completeJob', 'Record a proposed draft for review. Catalog links must be null.', 'JobOutcome', 'JobResult'),
     '/api/v1/internal/jobs/{id}/failure': operation('failJob', 'Record a failure; a retryable one is queued again while an attempt remains.', 'JobOutcome', 'JobFailure'),
   };

@@ -76,7 +76,11 @@ async function fill(space: string, auth: string, email: string) {
     { expectedRevision: 2, duplicateId: first, duplicateRevision: 2, reason: 'Second delivery' }, randomUUID()), 200);
   status(await request('POST', path('/unit-mappings'), auth,
     { supplierId: supplier, productId: product, label: 'Bag', baseUnitsPerPack: '10000', evidence: 'On the invoice' }), 201);
-  status(await request('POST', path('/documents'), auth, pdf(), randomUUID(), 'application/pdf'), 202);
+  const upload = status(await request('POST', path('/documents'), auth, pdf(), randomUUID(), 'application/pdf'), 202)
+    .json<{ source: { jobId: string } }>().source.jobId;
+  // A model-token reservation for the upload's job, written as the reservation function would (tested in quota.integration).
+  await fixture.query("INSERT INTO quota_windows(tenant_id, day, reserved) VALUES ($1, current_date, 100)", [space]);
+  await fixture.query('INSERT INTO model_reservations(tenant_id, job_id, operation_id, lease_version, tokens, granted) VALUES ($1, $2, gen_random_uuid(), 1, 100, true)', [space, upload]);
   status(await request('POST', path('/invitations'), auth, { email: 'pending-' + email, role: 'viewer' }), 201);
 }
 
@@ -155,6 +159,9 @@ it('locks the workspace for every member at once and leaves other workspaces alo
   expect(await rows(target)).toEqual({ ...before, audit_events: (before.audit_events ?? 0) + 1 });
   const { rows: revoked } = await fixture.query("SELECT count(*)::int AS open FROM invitations WHERE tenant_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL", [target]);
   expect(revoked).toEqual([{ open: 0 }]);
+  // No job of the locked workspace can be claimed or read any more.
+  const { rows: jobs } = await fixture.query('SELECT state, lease_hash FROM jobs WHERE tenant_id = $1', [target]);
+  expect(jobs).toEqual([{ state: 'failed', lease_hash: null }]);
   const { rows: [record] } = await fixture.query('SELECT requested_at, completed_at FROM workspace_deletions WHERE tenant_id = $1', [target]);
   expect(record).toMatchObject({ completed_at: null });
   status(await request('GET', '/tenants/' + other + '/suppliers', otherOwner), 200);

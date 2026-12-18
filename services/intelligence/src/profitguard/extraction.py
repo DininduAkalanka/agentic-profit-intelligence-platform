@@ -17,6 +17,8 @@ from profitguard.document import SourceLine
 from profitguard.proposal import Answer, CitedProposal, unknown_proposal
 
 MAX_MODEL_CALLS = 2
+# The most one model call may reserve (docs/16). The API refuses more.
+MAX_RESERVATION_TOKENS = 8000
 ATTEMPT_SECONDS = 60.0
 
 Failure = Literal["malformed_result", "timeout", "unsupported_document"]
@@ -36,6 +38,28 @@ class Provider(Protocol):
     def extract(self, request: ExtractionRequest, repair: str | None) -> str:
         """Return an `Answer` as JSON text. `repair` names what was wrong with the previous answer."""
         ...
+
+
+class QuotaBlocked(Exception):
+    """The API refused to reserve tokens for a model call, so the call must not happen."""
+
+
+class Metered:
+    """Reserves tokens through the API before every call of a provider that uses a model. No grant, no call."""
+
+    def __init__(self, provider: Provider, reserve: Callable[[int], bool]) -> None:
+        self._provider = provider
+        self._reserve = reserve
+
+    def extract(self, request: ExtractionRequest, repair: str | None) -> str:
+        if not self._reserve(MAX_RESERVATION_TOKENS):
+            raise QuotaBlocked
+        return self._provider.extract(request, repair)
+
+
+def uses_model(provider: object) -> bool:
+    """Every provider is metered unless it declares it calls no model, so a new one is never free by mistake."""
+    return getattr(provider, "uses_model", True) is not False
 
 
 class MockProvider:

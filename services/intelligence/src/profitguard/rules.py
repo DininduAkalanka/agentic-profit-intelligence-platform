@@ -225,5 +225,8 @@ def read_fields(lines: tuple[SourceLine, ...]) -> Answer:
 class RulesProvider:
     """Answers like a model would, so the same validation applies."""
 
+    # Deterministic local code: no model, no tokens, nothing to reserve.
+    uses_model = False
+
     def extract(self, request: ExtractionRequest, repair: str | None) -> str:
         return read_fields(request.lines).model_dump_json()

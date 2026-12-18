@@ -23,6 +23,7 @@ const jobText: Record<JobState, string> = {
   extracting: 'Being read now.',
   needs_review: 'Reading finished. Check every proposed value against the file, and type in whatever is missing.',
   failed: 'It could not be read. Type the invoice in from the file.',
+  quota_blocked: 'Not read: this workspace reached its automatic reading limit. Type the invoice in from the file.',
 };
 
 // What has happened to an uploaded file. A proposal is never approved without a person.

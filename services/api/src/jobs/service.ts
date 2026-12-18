@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { leaseSeconds, type claimed, type failureInput, type leaseInput, type resultInput } from '@profitguard/contracts/jobs';
+import { leaseSeconds, type claimed, type failureInput, type leaseInput, type reserveInput, type resultInput } from '@profitguard/contracts/jobs';
 import type { jobState, SourceType } from '@profitguard/contracts/sources';
 import type { z } from 'zod';
 import { failure, type TenantAccess } from '../tenancy/access.js';
@@ -55,6 +55,19 @@ export async function completeJob(access: TenantAccess, jobId: string, input: z.
       ${input.operationId}::uuid, ${digest}::char(64), ${JSON.stringify(input.draft)}::jsonb, ${input.draft.invoiceNumber}::varchar,
       ${JSON.stringify(input.evidence)}::jsonb) AS result`);
   return outcome(row?.result);
+}
+
+// One model call's allowance, decided atomically in the database. A block also ends the lease (QUOTA-01).
+export async function reserveTokens(access: TenantAccess, jobId: string, input: z.infer<typeof reserveInput>, dailyCap: number) {
+  const [row] = await access.internal(tx => tx.$queryRaw<{ result: string }[]>`
+    SELECT guard.reserve_tokens(${jobId}::uuid, ${input.leaseVersion}::bigint, ${hash(input.leaseToken)}::char(64),
+      ${input.operationId}::uuid, ${input.tokens}::int, ${dailyCap}::int) AS result`);
+  const result = row?.result.replace(/^replay:/, '');
+  if (result === 'stale') throw failure(409, 'lease_lost');
+  if (result === 'conflict') throw failure(409, 'idempotency_conflict');
+  if (result === 'granted') return { outcome: 'granted' as const, tokens: input.tokens };
+  if (result === 'blocked') return { outcome: 'quota_blocked' as const, tokens: 0 };
+  throw failure(500, 'internal_error');
 }
 
 export async function failJob(access: TenantAccess, jobId: string, input: z.infer<typeof failureInput>) {

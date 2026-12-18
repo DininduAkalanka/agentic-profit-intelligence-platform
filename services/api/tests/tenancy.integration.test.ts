@@ -58,11 +58,12 @@ it('requires the restricted login and forced policies on all tenant tables', asy
   const catalog = await restricted.query("SELECT relname,relrowsecurity,relforcerowsecurity,pg_get_userbyid(relowner) AS owner FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' AND relname <> '_prisma_migrations'");
   expect(catalog.rows.map(table => table.relname).sort()).toEqual([
     'alert_decisions','audit_events','duplicate_decisions','invitations','invoice_lines','invoice_revisions','invoices','jobs','manual_documents','manual_drafts',
-    'manual_receipts','memberships','organizations','price_versions','products','source_files','suppliers','unit_mappings','workspace_deletions',
+    'manual_receipts','memberships','model_reservations','organizations','price_versions','products','quota_windows','source_files','suppliers',
+    'unit_mappings','workspace_deletions',
   ]);
   expect(catalog.rows.every(t => t.relrowsecurity && t.relforcerowsecurity && t.owner === 'profitguard_owner')).toBe(true);
   expect((await restricted.query('SELECT id FROM suppliers')).rows).toEqual([]);
-  for (const table of ['invitations','audit_events','workspace_deletions','_prisma_migrations']) {
+  for (const table of ['invitations','audit_events','workspace_deletions','model_reservations','quota_windows','_prisma_migrations']) {
     const privileges = await restricted.query("SELECT has_table_privilege(current_user,$1,'UPDATE') AS edit,has_table_privilege(current_user,$1,'SELECT') AS read",[table]);
     expect(privileges.rows[0]).toEqual({ edit:false,read:false });
   }

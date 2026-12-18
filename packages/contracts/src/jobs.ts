@@ -31,5 +31,9 @@ export const resultInput = leaseInput.extend({ operationId: id, draft: proposal,
 export const failureInput = leaseInput.extend({ operationId: id,
   error: jobError.exclude(['lease_expired', 'document_changed', 'source_infected', 'scan_failed']), retryable: z.boolean() });
 export const jobOutcome = z.strictObject({ state: jobState });
+// Paid for before each model call (docs/16): at most 8000 tokens a call. A refusal ends the lease, so no call follows.
+export const maxReservationTokens = 8000;
+export const reserveInput = leaseInput.extend({ operationId: id, tokens: z.number().int().min(1).max(maxReservationTokens) });
+export const reservation = z.strictObject({ outcome: z.enum(['granted', 'quota_blocked']), tokens: z.number().int().min(0).max(maxReservationTokens) });
 export const jobSchemas = { LeaseInput: leaseInput, ClaimResult: claimResult, LeaseRenewal: renewed, JobResult: resultInput,
-  JobFailure: failureInput, JobOutcome: jobOutcome };
+  JobFailure: failureInput, JobOutcome: jobOutcome, TokenReservation: reserveInput, TokenAllowance: reservation };

@@ -499,6 +499,7 @@ The fixture returns a synthetic invoice identifier and a null due date. It rejec
 | `WORKER_TOKEN_FILE` | Secret the extraction worker presents. Unset, the internal job routes answer 404 |
 | `SOURCE_STORAGE_DIR` | Absolute path of the private folder for uploaded invoice files. Unset, the API refuses files with 503 |
 | `CLAMD_ADDRESS` | ClamAV daemon as `host:port`. Unset, uploaded files wait for a scan and nothing reads them |
+| `MODEL_TOKENS_PER_WORKSPACE_DAY` | Model tokens each workspace may reserve per UTC day. Unset or 0, every model call is refused |
 | `SCAN_MAX_SIGNATURE_AGE_HOURS` | Oldest virus definitions the API will scan with, 1 to 168 hours. Default 72; older definitions pause scanning |
 | `ORT_DISABLE_TELEMETRY=1` | Stops ONNX Runtime from reporting usage to Microsoft. The photo reader also sets it itself |
 | `AI_MODE=mock` | Only supported Python fixture mode |
@@ -650,6 +651,7 @@ Each upload has a job that reads the file and proposes a draft. A worker talks t
 - **Propose:** the result becomes the next draft revision, which a person must still check and approve. Supplier, product and pack links stay empty for deterministic matching and the reviewer. If someone typed into the draft first, the proposal is dropped and their work stands.
 - **Fail:** a temporary failure is retried once after a delay. After two attempts the job stops and the invoice can be typed in.
 - **Retry safely:** repeating a result with the same operation ID returns the first outcome.
+- **Pay before a model call:** a provider that calls a model must first reserve up to 8,000 tokens through `/reserve`. A document gets at most two calls across all its attempts, and a workspace gets `MODEL_TOKENS_PER_WORKSPACE_DAY` tokens per UTC day. Concurrent reservations cannot together go over the limit. A refusal ends the lease and stops the job as `quota_blocked` before any call; the reviewer is told to type the invoice in. With no limit set, every reservation is refused. Usage is charged as reserved, because actual use may be unknown. The rules reader below calls no model, so it reserves nothing.
 
 The worker runs in Docker Compose. It claims a job and reads the file under the lease, within the time limits below. Then it runs a LangGraph loop of at most two provider calls within 60 seconds: one answer and one repair. The repair hint names only the wrong fields, never their values. The provider is the [fixed rules](#proposing-values-from-clear-labels) below; no language model is called. The worker refuses live or paid AI settings and LangSmith tracing, and it never logs its secret or lease tokens.
 
@@ -743,7 +745,7 @@ Nothing runs on a schedule and old backups are not deleted. A restored copy uses
 
 Deleting a workspace has two steps. Its owner asks in the app, and an operator removes the data later.
 
-1. **The owner asks:** `POST /api/v1/tenants/{tenantId}/deletion` with `{"confirmName": "<exact workspace name>"}`. Only an owner can ask, and the name must match. The workspace locks for every member at once: its pages answer 404, it leaves the workspace list, and its open invitations stop working. The request is recorded in the audit log.
+1. **The owner asks:** `POST /api/v1/tenants/{tenantId}/deletion` with `{"confirmName": "<exact workspace name>"}`. Only an owner can ask, and the name must match. The workspace locks for every member at once: its pages answer 404, it leaves the workspace list, its open invitations stop working, and no waiting invoice file is read any more. The request is recorded in the audit log.
 2. **The operator removes it:**
 
 ```bash
