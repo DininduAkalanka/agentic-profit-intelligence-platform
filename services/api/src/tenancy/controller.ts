@@ -6,7 +6,7 @@ import { failure, TENANCY, TenantAccess } from './access.js';
 import { Actor, SessionGuard } from './guard.js';
 import type { Identity } from './session.js';
 
-import { id, pagination, workspaceInput, inviteInput, acceptInput, memberChange } from '@profitguard/contracts/tenancy';
+import { id, pagination, workspaceInput, inviteInput, acceptInput, memberChange, deletionInput } from '@profitguard/contracts/tenancy';
 function parse<T>(schema: z.ZodType<T>, input: unknown) {
   const result = schema.safeParse(input);
   if (!result.success) throw failure(422, 'invalid_request');
@@ -106,6 +106,22 @@ export class TenantController {
       if (row?.status === 409) throw failure(409, 'last_owner');
       if (row?.status !== 200) throw failure(404, 'member_unavailable');
       return { id: memberId, ...data };
+    });
+  }
+
+  // The owner asks for the whole workspace to be deleted. It locks for every member at once; an operator purges it later.
+  @Post('tenants/:tenantId/deletion')
+  @HttpCode(202)
+  requestDeletion(@Actor() actor: Identity, @Param('tenantId') tenant: string, @Body() input: unknown) {
+    const { confirmName } = parse(deletionInput, input);
+    const tenantId = parse(id, tenant).toLowerCase();
+    return this.access.transact(actor, tenantId, async tx => {
+      const [row] = await tx.$queryRaw<{ outcome: number; requested: Date | null }[]>`
+        SELECT outcome, requested FROM guard.request_workspace_deletion(${confirmName})`;
+      if (row?.outcome === 403) throw failure(403, 'role_denied');
+      if (row?.outcome === 422) throw failure(422, 'name_mismatch');
+      if (row?.outcome !== 202 || !row.requested) throw failure(404, 'workspace_unavailable');
+      return { id: tenantId, status: 'requested' as const, requestedAt: row.requested.toISOString() };
     });
   }
 

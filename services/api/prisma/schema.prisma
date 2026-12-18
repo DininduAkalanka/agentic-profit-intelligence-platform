@@ -21,6 +21,8 @@ model Organization {
   name        String       @db.VarChar(120)
   timezone    String       @db.VarChar(64)
   currency    String       @db.VarChar(3)
+  // Set when the owner asks for deletion; the workspace is locked from then on.
+  deletionRequestedAt DateTime? @map("deletion_requested_at") @db.Timestamptz(3)
   auditEvents AuditEvent[]
   memberships Membership[]
   invitations Invitation[]
@@ -349,4 +351,15 @@ model PriceVersion {
   organization Organization @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@map("price_versions")
+}
+
+// What stays after a workspace is purged: dates and counts only. The application has no access to it.
+model WorkspaceDeletion {
+  tenantId     String    @id @map("tenant_id") @db.Uuid
+  requestedAt  DateTime  @map("requested_at") @db.Timestamptz(3)
+  completedAt  DateTime? @map("completed_at") @db.Timestamptz(3)
+  rowsDeleted  Int?      @map("rows_deleted")
+  filesDeleted Int?      @map("files_deleted")
+
+  @@map("workspace_deletions")
 }

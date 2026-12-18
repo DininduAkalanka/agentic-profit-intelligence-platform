@@ -739,6 +739,22 @@ Keep the key, `.tools/t03-local/backup-key`, in a safe place **away from the bac
 
 Nothing runs on a schedule and old backups are not deleted. A restored copy uses the credentials in `.tools/t03-local`, not those from the time of the backup. On one development laptop, a drill with 98 rows and 10 files took about 31 seconds. That is a measurement of a small synthetic data set, not a recovery target.
 
+### Delete a workspace
+
+Deleting a workspace has two steps. Its owner asks in the app, and an operator removes the data later.
+
+1. **The owner asks:** `POST /api/v1/tenants/{tenantId}/deletion` with `{"confirmName": "<exact workspace name>"}`. Only an owner can ask, and the name must match. The workspace locks for every member at once: its pages answer 404, it leaves the workspace list, and its open invitations stop working. The request is recorded in the audit log.
+2. **The operator removes it:**
+
+```bash
+pnpm workspace:delete list                     # requests waiting, oldest first
+pnpm workspace:delete run <workspace id>       # removes its uploaded files, then every row, in one transaction
+```
+
+Use `--project` for a stack that does not have the default name. The command refuses a workspace nobody asked to delete, or one already removed, and it never touches other workspaces. If it stops halfway, run it again.
+
+Afterwards only a record remains: when deletion was asked for and done, and how many rows and files were removed. It holds no names and no invoice content, and the app cannot read it. **Backups made earlier still hold the workspace** until those backups are deleted. Nothing deletes data automatically after a set time yet.
+
 ### Measure speed
 
 ```bash
