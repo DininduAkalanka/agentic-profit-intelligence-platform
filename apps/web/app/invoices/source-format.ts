@@ -43,3 +43,15 @@ export function evidenceLabel(item: Evidence) {
   const name = item.field.startsWith('lines.') ? 'Line ' + (Number(item.field.slice(6)) + 1) : fieldNames[item.field] ?? item.field;
   return name + ', page ' + (/^p(\d+)-/.exec(item.lineId)?.[1] ?? '?');
 }
+
+// Still on its way: being scanned, waiting to be read, or being read. Anything else needs a person.
+export function waitingForFile(source: Source | null | undefined) {
+  if (!source || source.expired || source.scan === 'infected' || source.scan === 'failed') return false;
+  return source.job === 'awaiting_scan' || source.job === 'queued' || source.job === 'extracting';
+}
+
+// How long to wait before asking about a file again: soon after an upload, then at most every 30 seconds.
+const checkDelays = [2_000, 4_000, 8_000, 15_000, 30_000];
+export function checkDelay(attempt: number) {
+  return checkDelays[Math.min(attempt, checkDelays.length - 1)]!;
+}

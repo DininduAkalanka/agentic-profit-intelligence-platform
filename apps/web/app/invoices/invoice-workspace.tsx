@@ -8,7 +8,7 @@ import { Overview, type Dashboard } from './overview';
 import { PriceAlerts, type Alert, type AlertDecision, type AlertStatus } from './price-alerts';
 import { PriceHistory, type Price } from './price-history';
 import { SourceUpload } from './source-upload';
-import { evidenceLabel, jobLabel, sourceLabel } from './source-format';
+import { checkDelay, evidenceLabel, jobLabel, sourceLabel, waitingForFile } from './source-format';
 import {
   ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
   type BaseUnit, type Currency, type Draft, type Duplicate, type Invoice, type SourceType, type Pack, type PackInput, type Page, type Product, type Summary, type Supplier, type Workspace,
@@ -201,6 +201,44 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
       setError(message(caught));
     }
   }, [workspaceId]);
+
+  // While an uploaded file is being scanned or read, ask about it again now and then, so its state appears without
+  // a reload. Never while another action runs or the tab is hidden, and never over unsaved typing: then only the
+  // file's state changes, and a newer revision is offered as a reload.
+  const latest = useRef({ invoice, dirty });
+  useEffect(() => { latest.current = { invoice, dirty }; });
+  const openId = invoice?.documentId;
+  const fileWaiting = waitingForFile(invoice?.source);
+  useEffect(() => {
+    if (!workspaceId || !openId || !fileWaiting || expired) return;
+    let stopped = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const path = documentPath(workspaceId, openId) + '/draft';
+    const later = () => { if (!stopped) timer = setTimeout(() => void check(), checkDelay(attempt++)); };
+    async function check() {
+      if (document.hidden || running.current) return later();
+      let fresh: Invoice;
+      try {
+        fresh = await api<Invoice>(token.current, path);
+      } catch (caught) {
+        if (caught instanceof ApiFailure && caught.status === 401) setExpired(true);
+        return later();
+      }
+      const { invoice: shown, dirty: typing } = latest.current;
+      if (stopped || !shown || shown.documentId !== fresh.documentId) return;
+      const changed = fresh.revision !== shown.revision || JSON.stringify(fresh.source) !== JSON.stringify(shown.source);
+      if (changed && !typing && !running.current) saveRecord(fresh);
+      else if (changed) {
+        setInvoice(previous => previous && fresh.source && previous.documentId === fresh.documentId
+          ? { ...previous, source: fresh.source } : previous);
+        if (fresh.revision !== shown.revision) setStale(true);
+      }
+      if (waitingForFile(fresh.source)) later();
+    }
+    later();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [workspaceId, openId, fileWaiting, expired]);
 
   async function run(work: () => Promise<void>, handleError?: (error: unknown) => void) {
     if (running.current) return false;
@@ -698,7 +736,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
                         {showRejected ? 'Show approved invoice' : 'Show rejected amendment'}</button>
                     </div>}
                     {invoice.source && <section className="invoice-card invoice-source" aria-label="Source file">
-                      <p><strong>Source file:</strong> {sourceLabel(invoice.source)}. {jobLabel(invoice.source)}</p>
+                      <p aria-live="polite"><strong>Source file:</strong> {sourceLabel(invoice.source)}. {jobLabel(invoice.source)}</p>
                       <p className="invoice-muted">Fingerprint (SHA-256) <code>{invoice.source.sha256.slice(0, 12)}…</code></p>
                       {!!invoice.evidence?.length && <>
                         <h3 id="evidence-heading">Values read from this file</h3>

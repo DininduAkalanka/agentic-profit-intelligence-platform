@@ -534,3 +534,35 @@ test('the overview shows the figures, filters them and says when they are out of
   await expect(page.getByRole('heading', { name: 'SYN-001' })).toBeInViewport();
   await expect(page.getByLabel('Invoice number')).toBeVisible();
 });
+
+test('an uploaded file shows each step of its scan and reading without a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const source = { mediaType: 'application/pdf', bytes: 2048, sha256: 'ab'.repeat(32), scan: 'pending', jobId: 'job-1', job: 'awaiting_scan' };
+  const steps = [source, { ...source, scan: 'clean', job: 'queued' }, { ...source, scan: 'clean', job: 'needs_review' }];
+  let checks = 0;
+  await openInvoice(page, { ...openRecord, source });
+  await page.route('**' + documentPath, route => {
+    checks += 1;
+    return route.fulfill({ json: { ...openRecord, source: steps[Math.min(checks, steps.length - 1)] } });
+  });
+  const file = page.getByRole('region', { name: 'Source file' });
+  await expect(file).toContainText('Waiting for a virus scan');
+  await expect(file).toContainText('Scanned. Waiting to be read.', { timeout: 6_000 });
+  await expect(file).toContainText('Reading finished.', { timeout: 10_000 });
+  // Nothing more happens without a person, so the page stops asking.
+  const after = checks;
+  await page.waitForTimeout(9_000);
+  expect(checks).toBe(after);
+});
+
+test('checking a file never replaces unsaved typing; a new revision is offered as a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  const source = { mediaType: 'application/pdf', bytes: 2048, sha256: 'ab'.repeat(32), scan: 'pending', jobId: 'job-1', job: 'awaiting_scan' };
+  await openInvoice(page, { ...openRecord, source });
+  await page.getByLabel('Invoice number').fill('TYPED-BY-HAND');
+  await page.route('**' + documentPath, route => route.fulfill({ json: { ...openRecord, revision: 2, invoiceNumber: 'READ-FROM-FILE',
+    draft: { ...emptyFields, invoiceNumber: 'READ-FROM-FILE' }, source: { ...source, scan: 'clean', job: 'needs_review' } } }));
+  await expect(page.getByRole('region', { name: 'Source file' })).toContainText('Reading finished.', { timeout: 6_000 });
+  await expect(page.getByLabel('Invoice number')).toHaveValue('TYPED-BY-HAND');
+  await expect(page.getByText('Reloading replaces unsaved changes with the latest saved revision.')).toBeVisible();
+});
