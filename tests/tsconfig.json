@@ -9,6 +9,7 @@
   "include": [
     "**/*.ts",
     "../playwright.config.ts",
+    "../playwright.browsers.config.ts",
     "../vitest.config.ts",
     "../vitest.integration.config.ts",
     "../services/api/scripts/**/*.ts",
