@@ -110,3 +110,33 @@
 .invoice-source dl > div { border-top: 1px solid var(--line); padding: 6px 0; }
 .invoice-source dt { color: var(--muted); font-size: 13px; }
 .invoice-source dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+
+/* Team and settings */
+.invoice-team.invoice-catalog { margin-bottom: 20px; }
+.invoice-team-list { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.invoice-team-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  padding: 10px 0; border-bottom: 1px solid var(--line); }
+.invoice-team-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.invoice-team-actions { display: flex; gap: 8px; }
+.invoice-team-actions select { min-height: 40px; padding: 6px 8px; border: 1px solid #82988a; border-radius: 7px; font: inherit; background: #fff; }
+.invoice-team-removed .invoice-team-name { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.invoice-tag { display: inline-block; padding: 1px 7px; border-radius: 999px; background: #e7eee4; color: var(--pine);
+  font-size: 12px; font-weight: 650; text-decoration: none; }
+.invoice-team-invite { display: grid; gap: 12px; margin-top: 10px; }
+.invoice-team-invite .invoice-button { justify-self: start; }
+.invoice-team-code { display: grid; gap: 10px; margin-top: 14px; padding: 14px; border-radius: 10px; background: #f1f6ec; border: 1px solid #c9dbb9; }
+.invoice-team-code input { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 13px; }
+.invoice-team-code .invoice-button { justify-self: start; }
+.invoice-team-danger { margin-top: 22px; padding-top: 4px; border-top: 2px solid #e8c9bf; }
+.invoice-team .invoice-team-danger h3 { color: #773021; }
+.invoice-team-danger form { display: grid; gap: 12px; margin-top: 10px; }
+.invoice-danger { justify-self: start; border-color: #9a3a22; color: #8a2f19; background: #fff; }
+.invoice-danger:hover:not(:disabled) { background: #faeae5; }
+.invoice-join { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; flex-basis: 100%; }
+.invoice-join label { flex: 1 1 220px; }
+.invoice-team h3 { font-size: 15px; font-weight: 680; margin: 22px 0 4px; color: var(--ink); }
+.invoice-team section > h3:first-child { margin-top: 14px; }
+.invoice-team-danger form, .invoice-team-code { max-width: 560px; }
+@media (min-width: 720px) {
+  .invoice-team-invite { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: end; max-width: 760px; }
+}
