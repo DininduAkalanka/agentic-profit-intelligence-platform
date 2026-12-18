@@ -985,3 +985,70 @@ it('summarises approved invoices by currency for every member and shows drafts t
   status(await request('GET', route('/dashboard', space), viewer), 404);
   for (const query of ['from=2026-02-30', 'currency=USD', 'tenantId=' + tenant]) status(await request('GET', route('/dashboard?' + query), viewer), 422);
 }, 30_000);
+
+it('replaces the price marker with every change the price pages read, and only then', async () => {
+  const marker = async (workspaceId = tenant) =>
+    (await fixture.query<{ token: string }>('SELECT token FROM price_versions WHERE tenant_id = $1', [workspaceId])).rows[0]?.token;
+  const changes = async (expected: boolean, work: () => Promise<unknown>) => {
+    const before = await marker();
+    await work();
+    expect(before).toBeTruthy();
+    expect(await marker() !== before).toBe(expected);
+  };
+  let base!: Awaited<ReturnType<typeof purchase>>;
+  await changes(true, async () => { base = await purchase('MARK'); });
+  const line = base.lines[0]!;
+  const draft = (number: string, date: string, total: string) => ({ ...base, invoiceNumber: number, date, headerDiscount: '0.00', total,
+    lines: [{ ...line, quantity: '10', subtotal: total, lineDiscount: '0.00', tax: '0.00' }] });
+  const save = async (number: string, date: string, total: string) => {
+    const id = await startDraft();
+    status(await request('PUT', documentPath(id) + '/draft', reviewer, { expectedRevision: 1, draft: draft(number, date, total) }), 200);
+    return id;
+  };
+  const approve = async (id: string) =>
+    status(await request('POST', documentPath(id) + '/approve', reviewer, { expectedRevision: 2, reason: 'Checked' }, randomUUID()), 200);
+  const alerts = async () => status(await request('GET', route('/alerts?supplierId=' + base.supplierId), viewer), 200)
+    .json<{ items: { lineId: string; status: string; version: number; comparison: { baseline: { lineId: string } } }[] }>().items;
+
+  // Reading the pages and saving a draft leave the marker alone, so repeated reads can reuse the computed page.
+  const first = await save('MARK-1', '2026-11-01', '100.00');
+  await changes(false, async () => {
+    for (const path of ['/price-observations', '/alerts', '/dashboard']) status(await request('GET', route(path), viewer), 200);
+  });
+  await changes(true, () => approve(first));
+  const second = await save('MARK-2', '2026-11-02', '110.00');
+  await changes(true, () => approve(second));
+  const [rise] = await alerts();
+  expect(rise).toMatchObject({ status: 'open', version: 0 });
+  expect(await alerts()).toEqual([rise]);
+  // A decision changes the marker, so the next read shows it at once instead of the page computed before it.
+  await changes(true, async () => status(await request('PATCH', route('/alerts/' + rise!.lineId), reviewer,
+    { baselineLineId: rise!.comparison.baseline.lineId, expectedVersion: 0, status: 'acknowledged', reason: 'Agreed' }), 200));
+  expect(await alerts()).toMatchObject([{ lineId: rise!.lineId, status: 'acknowledged', version: 1 }]);
+
+  // A new workspace has no marker until its first catalog entry; its pages are computed every time until then.
+  const fresh = await workspace(foreignOwner, 'Marker workspace');
+  expect(await marker(fresh)).toBeUndefined();
+  status(await request('GET', route('/price-observations', fresh), foreignOwner), 200);
+  status(await request('POST', route('/suppliers', fresh), foreignOwner, { name: 'First supplier' }), 201);
+  expect(await marker(fresh)).toBeTruthy();
+
+  // Only the database triggers write the marker.
+  const client = new pg.Client({ connectionString: databaseUrl('T03_TEST_DATABASE_URL', 'profitguard_app') });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('profitguard.tenant',$1,true), set_config('profitguard.issuer',$2,true), set_config('profitguard.subject',$3,true)",
+      [tenant, issuer, reviewerSubject]);
+    expect((await client.query('SELECT token FROM price_versions')).rows).toEqual([{ token: await marker() }]);
+    for (const change of ['UPDATE price_versions SET token = gen_random_uuid()', 'DELETE FROM price_versions',
+      'INSERT INTO price_versions VALUES (gen_random_uuid(), gen_random_uuid())']) {
+      await client.query('SAVEPOINT kept');
+      await expect(client.query(change)).rejects.toMatchObject({ code: '42501' });
+      await client.query('ROLLBACK TO kept');
+    }
+  } finally {
+    await client.query('ROLLBACK');
+    await client.end();
+  }
+});

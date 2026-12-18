@@ -58,7 +58,7 @@ it('requires the restricted login and forced policies on all tenant tables', asy
   const catalog = await restricted.query("SELECT relname,relrowsecurity,relforcerowsecurity,pg_get_userbyid(relowner) AS owner FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' AND relname <> '_prisma_migrations'");
   expect(catalog.rows.map(table => table.relname).sort()).toEqual([
     'alert_decisions','audit_events','duplicate_decisions','invitations','invoice_lines','invoice_revisions','invoices','jobs','manual_documents','manual_drafts',
-    'manual_receipts','memberships','organizations','products','source_files','suppliers','unit_mappings',
+    'manual_receipts','memberships','organizations','price_versions','products','source_files','suppliers','unit_mappings',
   ]);
   expect(catalog.rows.every(t => t.relrowsecurity && t.relforcerowsecurity && t.owner === 'profitguard_owner')).toBe(true);
   expect((await restricted.query('SELECT id FROM suppliers')).rows).toEqual([]);
