@@ -10,7 +10,7 @@ export type SourceType = z.infer<typeof sourceType>;
 
 // docs/16 and engineering/AGENTIC_WORKFLOW: a job waits for the scan, is queued, runs under a lease, then hands a
 // proposed draft to a person or fails. A failed or unread file can always be typed in by hand.
-export const jobState = z.enum(['awaiting_scan', 'queued', 'extracting', 'needs_review', 'failed']);
+export const jobState = z.enum(['awaiting_scan', 'queued', 'extracting', 'needs_review', 'failed', 'quota_blocked']);
 export const jobError = z.enum(['extraction_failed', 'timeout', 'malformed_result', 'lease_expired', 'document_changed',
   'source_unavailable', 'unsupported_document', 'source_infected', 'scan_failed']);
 

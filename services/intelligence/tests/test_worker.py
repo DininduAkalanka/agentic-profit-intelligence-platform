@@ -49,6 +49,8 @@ class FakeApi:
             return 200, INVOICE
         if route == "result":
             return 200, {"state": "needs_review"}
+        if route == "reserve":
+            return 200, {"outcome": "granted", "tokens": body["tokens"]}
         if route == "failure":
             return 200, {"state": "queued" if body["retryable"] else "failed"}
         return 200, {"leaseUntil": "2026-12-14T00:02:00.000Z"}
@@ -125,8 +127,11 @@ def test_reads_the_file_under_its_lease_and_proposes_a_draft(
 ) -> None:
     fake, client = api
     assert process_one(client, MockProvider(), sleep=no_sleep) == "proposed"
-    assert routes(fake) == ["claim", "source", "result"]
-    result = fake.calls[2][1]
+    # The mock stands in for a model, so its one call is paid for first.
+    assert routes(fake) == ["claim", "source", "reserve", "result"]
+    reserve = fake.calls[2][1]
+    assert reserve["tokens"] == 8000 and reserve["leaseToken"] == LEASE_TOKEN
+    result = fake.calls[3][1]
     assert result["leaseVersion"] == 1 and result["leaseToken"] == LEASE_TOKEN
     assert result["draft"]["supplierId"] is None and result["draft"]["lines"] == []
     assert result["evidence"] == []
@@ -230,6 +235,59 @@ def test_sends_a_file_it_cannot_read_to_manual_entry_without_asking_the_provider
     route, body = fake.calls[-1]
     assert route == "failure"
     assert (body["error"], body["retryable"]) == ("unsupported_document", False)
+
+
+def test_stops_before_the_model_when_the_quota_refuses(
+    api: tuple[FakeApi, ApiClient], capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake, client = api
+    fake.answers["reserve"] = [(200, {"outcome": "quota_blocked", "tokens": 0})]
+
+    class Never:
+        def extract(self, request: ExtractionRequest, repair: str | None) -> str:
+            raise AssertionError("no model call without a reservation")
+
+    assert process_one(client, Never(), sleep=no_sleep) == "blocked"
+    # The API already ended the lease and parked the job; nothing else is sent.
+    assert routes(fake) == ["claim", "source", "reserve"]
+    assert '"event": "quota_blocked"' in capsys.readouterr().out
+
+
+def test_reserves_before_every_model_call_and_retries_with_the_same_operation(
+    api: tuple[FakeApi, ApiClient],
+) -> None:
+    fake, client = api
+    fake.answers["reserve"] = [(503, {"code": "database_unavailable"})]
+    good = MockProvider().extract(ExtractionRequest("j", "application/pdf", 1), None)
+    answers = iter(['{"draft": 1}', good])
+
+    class Repaired:
+        def extract(self, request: ExtractionRequest, repair: str | None) -> str:
+            return next(answers)
+
+    assert process_one(client, Repaired(), sleep=no_sleep) == "proposed"
+    reserves = [body for route, body in fake.calls if route == "reserve"]
+    # One lost answer retried under its operation ID, then the repair call under a new one.
+    assert len(reserves) == 3
+    assert reserves[0]["operationId"] == reserves[1]["operationId"]
+    assert reserves[1]["operationId"] != reserves[2]["operationId"]
+
+
+def test_a_lost_lease_while_reserving_gives_up_the_job(
+    api: tuple[FakeApi, ApiClient],
+) -> None:
+    fake, client = api
+    fake.answers["reserve"] = [(409, {"code": "lease_lost"})]
+    assert process_one(client, MockProvider(), sleep=no_sleep) == "lost"
+    assert "failure" not in routes(fake)
+
+
+def test_the_rules_reader_uses_no_model_and_reserves_nothing(
+    api: tuple[FakeApi, ApiClient],
+) -> None:
+    fake, client = api
+    assert process_one(client, RulesProvider(), sleep=no_sleep) == "proposed"
+    assert "reserve" not in routes(fake)
 
 
 def test_does_not_follow_a_redirect(api: tuple[FakeApi, ApiClient]) -> None:

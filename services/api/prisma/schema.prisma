@@ -23,6 +23,7 @@ model Organization {
   currency    String       @db.VarChar(3)
   // Set when the owner asks for deletion; the workspace is locked from then on.
   deletionRequestedAt DateTime? @map("deletion_requested_at") @db.Timestamptz(3)
+  quotaWindows QuotaWindow[]
   auditEvents AuditEvent[]
   memberships Membership[]
   invitations Invitation[]
@@ -338,6 +339,7 @@ model Job {
   updatedAt  DateTime   @default(now()) @map("updated_at") @db.Timestamptz(3)
   createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   source     SourceFile @relation(fields: [tenantId, documentId], references: [tenantId, documentId], onDelete: Restrict)
+  reservations ModelReservation[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, documentId, kind])
@@ -362,4 +364,31 @@ model WorkspaceDeletion {
   filesDeleted Int?      @map("files_deleted")
 
   @@map("workspace_deletions")
+}
+
+// Model tokens reserved by a workspace on one UTC day. Written only by guard.reserve_tokens; the application cannot read it.
+model QuotaWindow {
+  tenantId     String       @map("tenant_id") @db.Uuid
+  day          DateTime     @db.Date
+  reserved     Int
+  organization Organization @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@id([tenantId, day])
+  @@map("quota_windows")
+}
+
+// One reservation before one model call, granted or refused. Charged as reserved, since actual use may be unknown.
+model ModelReservation {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  jobId        String   @map("job_id") @db.Uuid
+  operationId  String   @map("operation_id") @db.Uuid
+  leaseVersion BigInt   @map("lease_version")
+  tokens       Int
+  granted      Boolean
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  job          Job      @relation(fields: [tenantId, jobId], references: [tenantId, id], onDelete: Restrict)
+
+  @@id([jobId, operationId])
+  @@index([jobId], map: "model_reservations_job")
+  @@map("model_reservations")
 }

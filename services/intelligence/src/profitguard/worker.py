@@ -22,8 +22,11 @@ from profitguard.document import DocumentError, SourceLine, read_document
 from profitguard.extraction import (
     ExtractionRequest,
     ExtractionResult,
+    Metered,
     Provider,
+    QuotaBlocked,
     run_extraction,
+    uses_model,
 )
 from profitguard.mock import check_settings
 from profitguard.rules import RulesProvider
@@ -112,6 +115,9 @@ class ApiClient:
     def failure(self, job_id: str, body: Mapping[str, object]) -> str:
         return json.loads(self._post(f"/{job_id}/failure", body))["state"]
 
+    def reserve(self, job_id: str, body: Mapping[str, object]) -> str:
+        return json.loads(self._post(f"/{job_id}/reserve", body))["outcome"]
+
 
 def log(event: str, **fields: object) -> None:
     print(json.dumps({"event": event, **fields}), flush=True)
@@ -140,7 +146,7 @@ def process_one(
     sleep: Callable[[float], None] = time.sleep,
     read: Callable[[str, bytes], tuple[SourceLine, ...]] = read_document,
 ) -> str:
-    """Handle at most one job. Returns idle, proposed, failed, queued or lost."""
+    """Handle at most one job. Returns idle, proposed, failed, queued, blocked or lost."""
     claim = client.claim()
     if claim is None:
         return "idle"
@@ -174,8 +180,23 @@ def process_one(
                 job_id=job_id, media_type=media_type, size=len(source), lines=lines
             )
             del source
+            if uses_model(provider):
+
+                def reserve(tokens: int) -> bool:
+                    # One operation per model call, kept across retries of a lost answer.
+                    body = {**lease, "operationId": str(uuid.uuid4()), "tokens": tokens}
+                    outcome = _report(lambda: client.reserve(job_id, body), sleep)
+                    return outcome == "granted"
+
+                provider = Metered(provider, reserve)
             # Reading has its own time limit, because ten scanned pages take far longer than a page of text.
             result = run_extraction(provider, request)
+        except QuotaBlocked:
+            # The API ended the lease and parked the job; a person enters the invoice by hand.
+            log("quota_blocked", jobId=job_id)
+            return "blocked"
+        except ApiError:
+            raise
         except DocumentError as error:
             log("document_refused", jobId=job_id, reason=error.reason)
             result = ExtractionResult(proposal=None, error=error.code, calls=0)

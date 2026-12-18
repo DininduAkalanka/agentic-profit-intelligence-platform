@@ -60,12 +60,13 @@ describe('browser file type', () => {
 
 describe('job progress', () => {
   it('explains every job state without suggesting the proposal is final', () => {
-    const states = ['awaiting_scan', 'queued', 'extracting', 'needs_review', 'failed'] as const;
+    const states = ['awaiting_scan', 'queued', 'extracting', 'needs_review', 'failed', 'quota_blocked'] as const;
     const source = { mediaType: 'application/pdf' as const, bytes: 1, sha256: '0'.repeat(64), scan: 'clean' as const, jobId: 'j' };
     const labels = states.map(job => jobLabel({ ...source, job }));
     expect(new Set(labels).size).toBe(states.length);
     expect(jobLabel({ ...source, job: 'needs_review' })).toMatch(/Check every proposed value/);
     expect(jobLabel({ ...source, job: 'failed' })).toMatch(/Type the invoice in/);
+    expect(jobLabel({ ...source, job: 'quota_blocked' })).toMatch(/reading limit.*Type the invoice in/);
     expect(jobLabel({ ...source, job: 'failed', jobError: 'unsupported_document' })).toMatch(/password-protected, over 10 pages.*Type the invoice in/);
   });
 
