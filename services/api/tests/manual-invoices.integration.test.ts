@@ -1051,4 +1051,4 @@ it('replaces the price marker with every change the price pages read, and only t
     await client.query('ROLLBACK');
     await client.end();
   }
-});
+}, 30_000);

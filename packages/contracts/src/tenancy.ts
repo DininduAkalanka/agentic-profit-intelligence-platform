@@ -11,6 +11,8 @@ export const workspaceInput = z.strictObject({ name, timezone: z.string().min(1)
 export const inviteInput = z.strictObject({ email: z.email().max(254), role: z.enum(['admin','reviewer','viewer']) });
 export const acceptInput = z.strictObject({ token });
 export const memberChange = z.strictObject({ role, active: z.boolean() });
+// The owner types the workspace name to confirm; it must match exactly after trimming.
+export const deletionInput = z.strictObject({ confirmName: name });
 const page = (item: z.ZodType) => z.strictObject({ items: z.array(item).max(100), nextCursor: id.nullable() });
 export const tenantSchemas = {
   WorkspaceInput: workspaceInput, CreatedWorkspace: z.strictObject({ id }),
@@ -21,4 +23,6 @@ export const tenantSchemas = {
   AcceptedMembership: z.strictObject({ membershipId: id }), ChangeMember: memberChange,
   ChangedMember: memberChange.extend({ id }), MemberPage: page(memberChange.extend({ id, email: z.email().nullable() })),
   SupplierPage: page(z.strictObject({ id, name })),
+  WorkspaceDeletionInput: deletionInput,
+  WorkspaceDeletion: z.strictObject({ id, status: z.literal('requested'), requestedAt: z.iso.datetime() }),
 };

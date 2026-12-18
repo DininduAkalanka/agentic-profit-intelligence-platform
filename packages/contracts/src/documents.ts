@@ -78,6 +78,7 @@ export const openapi = {
     },
     '/api/v1/tenants/{tenantId}/invitations/{invitationId}/revoke': { post: protectedOperation('revokeInvitation','RevokedInvitation','200',[tenantParam,invitationParam]) },
     '/api/v1/invitations/accept': { post: protectedOperation('acceptInvitation','AcceptedMembership','200',[],'AcceptInvitation') },
+    '/api/v1/tenants/{tenantId}/deletion': { post: protectedOperation('requestWorkspaceDeletion','WorkspaceDeletion','202',[tenantParam],'WorkspaceDeletionInput') },
     '/api/v1/tenants/{tenantId}/members': { get: protectedOperation('listMembers','MemberPage','200',[tenantParam,afterParam]) },
     '/api/v1/tenants/{tenantId}/members/{memberId}': { patch: protectedOperation('changeMember','ChangedMember','200',[tenantParam,memberParam],'ChangeMember') },
     '/api/v1/tenants/{tenantId}/suppliers': {
