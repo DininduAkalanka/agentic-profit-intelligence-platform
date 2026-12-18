@@ -682,10 +682,11 @@ A PDF page counts as a scan when it shows one large picture and has almost no te
 Fixed rules fill in the invoice number, date, currency and total when the file states them next to a clear English label, such as `Invoice No: INV-2041`. They are the baseline that any later model has to beat.
 
 - **No guessing:** a value stays empty when the file gives two different answers, a date like 03/04/2026 that could be March or April, or a bare `$`. Only USD and LKR are recognised, by their codes.
+- **Item lines, only when they add up:** a line such as `Rice  5  kg  12.50` gives a quantity, a unit (g, kg, mL, L or each) and an amount. Lines are proposed only when every one reads cleanly and together they equal the stated total or sub-total to the cent. A discount, fee or delivery line with an amount, an unknown unit or a picture leaves all lines empty for the reviewer. Products and tax are never filled in.
 - **Evidence:** each value names one line of the file. The worker copies the words from that line itself, and refuses a line that does not exist. The API refuses a result with a value that has no line, or a line that has no value.
 - **Review:** the invoice page lists the quoted lines under "Values read from this file". When a person changes a value, its line disappears from the list.
 
-The rules do not read invoice lines, supplier names, taxes or fees. They have been tested on synthetic invoices only, so there is no accuracy figure for real ones.
+The rules do not read supplier names, products, taxes or fees. They have been tested on synthetic invoices only, so there is no accuracy figure for real ones.
 
 **A job runs only after its file is scanned clean.** Without the scan overlay, no job runs.
 
@@ -730,7 +731,7 @@ pnpm ai:eval --provider rules                       # the rules reader, with no 
 pnpm ai:eval --provider groq --key <key file>       # a live model, only for this comparison
 ```
 
-The rules reader got 39 of 40 header fields right and none wrong. It does not read item lines (0 of 17). Its one blank was a total labelled "Amount due".
+The rules reader got 39 of 40 header fields right and none wrong, and 12 of 17 item lines right and none wrong. It left lines empty where no total was printed, where two totals disagreed, and where the total was labelled "Amount due", which it does not read.
 
 The live run is the only place a model is called; the worker in Docker Compose still refuses live settings. It uses Groq's `openai/gpt-oss-20b` (default) or `openai/gpt-oss-120b` with strict structured output, at `api.groq.com` only, with no proxy or redirect. It sends the numbered text lines without lines that look like bank, card, email or phone details, never the file. A run makes at most 2 calls per invoice and 2,000 output tokens per call, and stops at the first rate limit or rejected key. The key stays in its file, mounted read-only, and is never printed. Reports are saved in `.tools/ai-eval/`.
 
