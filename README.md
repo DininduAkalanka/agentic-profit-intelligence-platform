@@ -500,6 +500,7 @@ The fixture returns a synthetic invoice identifier and a null due date. It rejec
 | `SOURCE_STORAGE_DIR` | Absolute path of the private folder for uploaded invoice files. Unset, the API refuses files with 503 |
 | `CLAMD_ADDRESS` | ClamAV daemon as `host:port`. Unset, uploaded files wait for a scan and nothing reads them |
 | `MODEL_TOKENS_PER_WORKSPACE_DAY` | Model tokens each workspace may reserve per UTC day. Unset or 0, every model call is refused |
+| `SOURCE_RETENTION_DAYS` | Days uploaded invoice files are kept, 1 to 3650. Unset, files are never deleted automatically |
 | `SCAN_MAX_SIGNATURE_AGE_HOURS` | Oldest virus definitions the API will scan with, 1 to 168 hours. Default 72; older definitions pause scanning |
 | `ORT_DISABLE_TELEMETRY=1` | Stops ONNX Runtime from reporting usage to Microsoft. The photo reader also sets it itself |
 | `AI_MODE=mock` | Only supported Python fixture mode |
@@ -755,7 +756,18 @@ pnpm workspace:delete run <workspace id>       # removes its uploaded files, the
 
 Use `--project` for a stack that does not have the default name. The command refuses a workspace nobody asked to delete, or one already removed, and it never touches other workspaces. If it stops halfway, run it again.
 
-Afterwards only a record remains: when deletion was asked for and done, and how many rows and files were removed. It holds no names and no invoice content, and the app cannot read it. **Backups made earlier still hold the workspace** until those backups are deleted. Nothing deletes data automatically after a set time yet.
+Afterwards only a record remains: when deletion was asked for and done, and how many rows and files were removed. It holds no names and no invoice content, and the app cannot read it. **Backups made earlier still hold the workspace** until those backups are deleted. Old invoice files can also be [deleted after a set time](#delete-old-invoice-files).
+
+### Delete old invoice files
+
+Set `SOURCE_RETENTION_DAYS` and the API deletes uploaded invoice files older than that many days. It checks at start-up and then every hour. The planning documents propose 90 days for pilot files. The period is set by the operator after legal and customer review; when it is unset, no file is deleted.
+
+- **What goes:** only the file itself. A file that is waiting to be read or being read waits for the next check.
+- **What stays:** the document, every value typed in or approved, price history, and the file's type, size and checksum. The reviewer sees that the file was deleted after the retention period.
+- **Afterwards:** the file is never scanned or read again. A job still waiting for a virus scan ends, and the invoice can be typed in. Each deletion is recorded in the audit log, without the file name.
+- **Safe order:** the file is deleted first and recorded after. If the API stops in between, the next check finishes the job. It never records a file as gone while it is still stored.
+
+Backups made before a deletion still hold the file until those backups are deleted.
 
 ### Measure speed
 

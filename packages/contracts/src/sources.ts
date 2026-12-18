@@ -24,6 +24,8 @@ export const sourceSummary = z.strictObject({
   jobId: id,
   job: jobState,
   jobError: jobError.nullable().default(null),
+  // The file was deleted after the retention period. Its type, size and checksum, and every typed value, stay.
+  expired: z.boolean().default(false),
 });
 
 export const sourceReceipt = z.strictObject({
