@@ -8,6 +8,8 @@ import { parseArgs } from 'node:util';
 import { checkFiles, checkTenants, docker, dockerText, dumpDatabase, fingerprint, listFiles, packFiles, restoreDatabase, seal, unpackFiles, unseal, verify,
   type Part } from './backup.ts';
 
+// RESTORE-01 (docs/10, docs/15): `pnpm backup drill` restores into a throwaway copy and checks every table, rule,
+// file and tenant boundary. It needs the full Docker stack, so it runs by hand rather than in CI.
 // pnpm backup create | restore <folder> --project <new name> | drill
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const DEFAULT_PROJECT = 'profitguard-t01';

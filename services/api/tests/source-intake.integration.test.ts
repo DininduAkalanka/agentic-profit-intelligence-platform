@@ -88,6 +88,7 @@ afterAll(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
 
+// JOB-01 (docs/10): the same upload repeated with one key makes one document, one file and one job.
 it('keeps a checked file privately and records one document, file and job for a replayed upload', async () => {
   expect((await upload(pdf(), 'application/pdf')).statusCode).toBe(401);
   expect((await upload(pdf(), 'application/pdf', viewer)).statusCode).toBe(403);

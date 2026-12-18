@@ -127,6 +127,7 @@ it('authenticates manual intake and creates only one initial draft for concurren
   expect(status(await request('GET', draft, reviewer), 200).json()).toMatchObject({ revision: 1, state: 'needs_review', approvedRevision: null });
 });
 
+// SEC-02 (docs/10): a viewer's approval is refused and changes nothing; the same key then works for a reviewer.
 it('blocks unreconciled totals, persists exact normalized values and atomically replaces an approval', async () => {
   const documentId = await startDraft();
   const path = documentPath(documentId);
@@ -200,6 +201,7 @@ it('isolates tenant catalog references and never posts a rejected draft', async 
   expect((await fixture.query('SELECT id FROM invoice_revisions WHERE tenant_id=$1 AND supplier_id=$2', [tenant, draft.supplierId])).rowCount).toBe(0);
 });
 
+// REV-01 (docs/10): two reviewers approve the same revision at once; exactly one approval is recorded.
 it('commits exactly one approval when distinct keys compete for the same revision', async () => {
   const documentId = await startDraft();
   const path = documentPath(documentId);
