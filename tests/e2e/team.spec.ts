@@ -168,3 +168,48 @@ test('reopening team settings shows people who joined meanwhile', async ({ page 
   await summary.click();
   await expect(team.getByLabel('Role for new.cook@example.test')).toHaveValue('viewer');
 });
+
+const exportHeader = 'document_id,approved_revision,invoice_number,invoice_date,supplier,currency,total';
+
+test('an owner downloads every approved invoice as one CSV file', async ({ page }) => {
+  await openTeam(page, 'owner');
+  const asked: string[] = [];
+  await page.route('**/exports/invoices*', route => {
+    const url = new URL(route.request().url());
+    asked.push(url.search);
+    const first = !url.searchParams.has('after');
+    return route.fulfill({
+      status: 200, contentType: 'text/csv; charset=utf-8',
+      headers: first ? { 'X-Next-Cursor': '00000000-0000-4000-8000-0000000000e2' } : {},
+      body: exportHeader + '\r\n' + (first
+        ? '"00000000-0000-4000-8000-0000000000e1","1","INV-1","2026-11-01","Fresh Farm Foods","USD","63.00"\r\n'
+          + '"00000000-0000-4000-8000-0000000000e2","2","INV-2","2026-11-02","Fresh Farm Foods","USD","\'=SUM(1)"\r\n'
+        : '"00000000-0000-4000-8000-0000000000e3","1","INV-3","2026-11-03","Harbour Dairy","LKR","1200.00"\r\n'),
+    });
+  });
+  await page.getByText('Team and settings', { exact: true }).click();
+  const exports = page.getByRole('region', { name: 'Export approved invoices' });
+  const download = page.waitForEvent('download');
+  await exports.getByRole('button', { name: 'Download CSV' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^approved-invoices-corner-cafe-\d{4}-\d{2}-\d{2}\.csv$/);
+  const raw = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
+  expect(raw.startsWith('\uFEFF')).toBe(true);
+  const text = raw.slice(1);
+  expect(text.split('\r\n').filter(line => line === exportHeader)).toHaveLength(1);
+  expect(text).toContain('"INV-3"');
+  expect(text).toContain('"\'=SUM(1)"');
+  await expect(page.getByRole('status')).toHaveText('Downloaded 3 approved invoices.');
+  expect(asked).toEqual(['?limit=100', '?limit=100&after=00000000-0000-4000-8000-0000000000e2']);
+});
+
+test('with nothing approved, no empty file is downloaded', async ({ page }) => {
+  await openTeam(page, 'admin');
+  await page.route('**/exports/invoices*', route => route.fulfill({ status: 200, contentType: 'text/csv', body: exportHeader + '\r\n' }));
+  let downloads = 0;
+  page.on('download', () => { downloads += 1; });
+  await page.getByText('Team and settings', { exact: true }).click();
+  await page.getByRole('region', { name: 'Export approved invoices' }).getByRole('button', { name: 'Download CSV' }).click();
+  await expect(page.getByRole('status')).toHaveText('There are no approved invoices to download yet.');
+  expect(downloads).toBe(0);
+});

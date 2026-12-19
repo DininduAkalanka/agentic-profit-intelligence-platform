@@ -11,7 +11,7 @@ import { SourceUpload } from './source-upload';
 import { TeamSettings } from './team-settings';
 import { checkDelay, evidenceLabel, jobLabel, sourceLabel, waitingForFile } from './source-format';
 import {
-  ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
+  ApiFailure, api, apiCsv, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
   type BaseUnit, type Currency, type Draft, type Duplicate, type Invoice, type SourceType, type Pack, type PackInput, type Page, type Product, type Summary, type Supplier, type Workspace,
 } from './api';
 
@@ -706,7 +706,7 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
               disabled={busy} load={loadPrices} onOpen={canReview ? openSource : null} />
           </details>}
           {workspace && (workspace.role === 'owner' || workspace.role === 'admin') && <TeamSettings key={workspace.id} workspace={workspace}
-            call={(path, options) => api(token.current, path, options)} run={run} busy={busy} notify={setNotice} onDeleted={afterDeletion} />}
+            call={(path, options) => api(token.current, path, options)} callCsv={path => apiCsv(token.current, path)} run={run} busy={busy} notify={setNotice} onDeleted={afterDeletion} />}
           {workspace?.role === 'viewer' && <section className="invoice-card">
             <h2>Invoice review access</h2>
             <p className="invoice-muted">Reviewing manual drafts requires reviewer access in this workspace.</p>

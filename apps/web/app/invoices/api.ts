@@ -95,7 +95,8 @@ export function message(error: unknown) {
   if (!(error instanceof ApiFailure)) return 'The invoice API could not be reached. Check the local stack and retry.';
   switch (error.status) {
     case 401: return 'Your session is invalid or expired. Enter a fresh synthetic session.';
-    case 403: return 'Your workspace role does not allow this action.';
+    case 403: if (error.code === 'export_role_required') return 'Only owners and admins can download approved invoices.';
+      return 'Your workspace role does not allow this action.';
     case 404:
       if (error.code === 'invitation_unavailable') return 'This invitation code does not work for your account. It may have been used or revoked, its 24 hours may have passed, or it was sent to another email.';
       if (error.code === 'member_unavailable') return 'This person is no longer in the workspace. Open Team and settings again to see the latest list.';
@@ -118,13 +119,25 @@ export function message(error: unknown) {
   }
 }
 
-export async function api<T>(token: string, path: string,
-  options: { method?: string; body?: unknown; key?: string; file?: File; fileType?: string } = {}): Promise<T> {
+type RequestOptions = { method?: string; body?: unknown; key?: string; file?: File; fileType?: string };
+
+export async function api<T>(token: string, path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await send(token, path, options, 'application/json');
+  return response.json() as Promise<T>;
+}
+
+// One page of a CSV export and the cursor for the next page, if any.
+export async function apiCsv(token: string, path: string) {
+  const response = await send(token, path, {}, 'text/csv');
+  return { text: await response.text(), next: response.headers.get('X-Next-Cursor') };
+}
+
+async function send(token: string, path: string, options: RequestOptions, accept: string) {
   const response = await fetch('/api/v1' + path, {
     method: options.method ?? 'GET',
     headers: {
       Authorization: 'Bearer ' + token,
-      Accept: 'application/json',
+      Accept: accept,
       ...(options.file ? { 'Content-Type': options.fileType ?? 'text/csv' } : options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(options.key ? { 'Idempotency-Key': options.key } : {}),
     },
@@ -142,7 +155,7 @@ export async function api<T>(token: string, path: string,
       ? problem.errors as ImportError[] : [];
     throw new ApiFailure(response.status, code, errors);
   }
-  return response.json() as Promise<T>;
+  return response;
 }
 
 export function tenantPath(tenantId: string) {
