@@ -2,7 +2,7 @@ export type Role = 'owner' | 'admin' | 'reviewer' | 'viewer';
 export type Currency = 'USD' | 'LKR';
 export const baseUnits = ['g', 'kg', 'mL', 'L', 'each'] as const;
 export type BaseUnit = typeof baseUnits[number];
-export type Workspace = { id: string; name: string; role: Role };
+export type Workspace = { id: string; name: string; role: Role; membershipId?: string };
 export type Supplier = { id: string; name: string };
 export type Product = { id: string; name: string; baseUnit: BaseUnit };
 export type Pack = { id: string; supplierId: string; productId: string; label: string; baseUnitsPerPack: string; version: number };
@@ -96,12 +96,16 @@ export function message(error: unknown) {
   switch (error.status) {
     case 401: return 'Your session is invalid or expired. Enter a fresh synthetic session.';
     case 403: return 'Your workspace role does not allow this action.';
-    case 404: return 'This record is unavailable in the selected workspace.';
+    case 404:
+      if (error.code === 'invitation_unavailable') return 'This invitation code does not work for your account. It may have been used or revoked, its 24 hours may have passed, or it was sent to another email.';
+      if (error.code === 'member_unavailable') return 'This person is no longer in the workspace. Open Team and settings again to see the latest list.';
+      return 'This record is unavailable in the selected workspace.';
     case 409:
       if (error.code === 'duplicate_invoice') return 'An approved invoice has the same supplier, number, currency and total. Compare them before you approve.';
       if (error.code === 'duplicate_supplier') return 'A supplier with this name already exists. Choose it from the supplier list.';
       if (error.code === 'duplicate_product') return 'A product with this name already exists. Choose it from the product list.';
       if (error.code === 'pack_unchanged') return 'This pack size is already saved. Choose it on the invoice line.';
+      if (error.code === 'last_owner') return 'A workspace needs at least one active owner. Make someone else an owner first.';
       if (error.code === 'alert_changed') return 'This alert has changed. The list now shows its latest state.';
       return 'The request conflicts with a saved change. Reload the latest revision before editing again.';
     case 413: return 'The draft or file exceeds the allowed size.';
@@ -154,6 +158,7 @@ export function nextPage(path: string, cursor: string | null) {
 }
 
 export const validationMessages: Record<string, string> = {
+  name_mismatch: 'Type the workspace name exactly as shown.',
   incomplete_draft: 'Complete the required invoice and line fields.',
   unknown_amount: 'Enter the amounts shown on the source. Enter zero only when the source confirms it.',
   unknown_currency: 'Choose the currency stated on the source.',

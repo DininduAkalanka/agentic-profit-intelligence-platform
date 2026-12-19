@@ -8,6 +8,7 @@ import { Overview, type Dashboard } from './overview';
 import { PriceAlerts, type Alert, type AlertDecision, type AlertStatus } from './price-alerts';
 import { PriceHistory, type Price } from './price-history';
 import { SourceUpload } from './source-upload';
+import { TeamSettings } from './team-settings';
 import { checkDelay, evidenceLabel, jobLabel, sourceLabel, waitingForFile } from './source-format';
 import {
   ApiFailure, api, baseUnits, byName, documentPath, message, nextPage, statusLabel, tenantPath,
@@ -377,6 +378,43 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
     });
   }
 
+  // An invitation code joins the signed-in person to another workspace, which then opens.
+  async function joinWorkspace(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const code = String(new FormData(form).get('code') ?? '').trim();
+    if (!code) return;
+    await run(async () => {
+      // A code is always 43 letters, digits, - or _. Anything else cannot work, so it is not sent.
+      if (!/^[A-Za-z0-9_-]{43}$/.test(code)) throw new ApiFailure(404, 'invitation_unavailable');
+      const joined = await api<{ membershipId: string }>(token.current, '/invitations/accept', { method: 'POST', body: { token: code } });
+      form.reset();
+      let page = await api<Page<Workspace>>(token.current, '/tenants');
+      const items = [...page.items];
+      while (!items.some(item => item.membershipId === joined.membershipId) && page.nextCursor) {
+        page = await api<Page<Workspace>>(token.current, nextPage('/tenants', page.nextCursor));
+        items.push(...page.items);
+      }
+      setWorkspaces({ items, nextCursor: page.nextCursor });
+      const found = items.find(item => item.membershipId === joined.membershipId);
+      if (found) await chooseWorkspace(found);
+      setNotice(found ? `You joined ${found.name}.` : 'You joined the workspace.');
+    });
+  }
+
+  // After a deletion request the workspace is locked for everyone, so the page moves to another one, if any.
+  async function afterDeletion() {
+    const page = await api<Page<Workspace>>(token.current, '/tenants');
+    setWorkspaces(page);
+    setWorkspace(null);
+    setInvoice(null);
+    setDocuments(emptyPage);
+    setDirty(false);
+    setStale(false);
+    const next = page.items[0];
+    if (next) await chooseWorkspace(next);
+  }
+
   function createCatalog(name: string, baseUnit?: BaseUnit) {
     if (!workspace) return Promise.resolve(false);
     const path = tenantPath(workspace.id);
@@ -638,6 +676,11 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
               })}>More workspaces</button>}
             <button type="button" className="invoice-button" onClick={disconnect} disabled={inhibited}>Disconnect</button>
             {!workspaces.items.length && <WorkspaceForm disabled={busy} submit={createWorkspace} />}
+            <form className="invoice-join" aria-label="Join a workspace" onSubmit={event => void joinWorkspace(event)}>
+              <label className="invoice-field"><span>Invitation code</span>
+                <input name="code" autoComplete="off" spellCheck={false} disabled={busy} /></label>
+              <button type="submit" className="invoice-button" disabled={inhibited}>Join workspace</button>
+            </form>
           </section>
           {workspace && <details className="invoice-card invoice-catalog invoice-prices-card" open={!initialDocumentId}>
             <summary>Overview</summary>
@@ -662,6 +705,8 @@ export function InvoiceWorkspace({ initialDocumentId, initialTenantId }: { initi
             <PriceHistory key={workspace.id + '/' + approvals} suppliers={catalog.suppliers.items} products={catalog.products.items}
               disabled={busy} load={loadPrices} onOpen={canReview ? openSource : null} />
           </details>}
+          {workspace && (workspace.role === 'owner' || workspace.role === 'admin') && <TeamSettings key={workspace.id} workspace={workspace}
+            call={(path, options) => api(token.current, path, options)} run={run} busy={busy} notify={setNotice} onDeleted={afterDeletion} />}
           {workspace?.role === 'viewer' && <section className="invoice-card">
             <h2>Invoice review access</h2>
             <p className="invoice-muted">Reviewing manual drafts requires reviewer access in this workspace.</p>
