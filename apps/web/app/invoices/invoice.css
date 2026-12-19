@@ -140,3 +140,4 @@
 @media (min-width: 720px) {
   .invoice-team-invite { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; align-items: end; max-width: 760px; }
 }
+.invoice-team-export { margin-top: 8px; }

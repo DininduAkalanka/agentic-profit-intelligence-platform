@@ -2,11 +2,13 @@
 
 import { useState, type FormEvent } from 'react';
 import { tenantPath, type Page, type Role, type Workspace } from './api';
+import { exportFileName, joinCsvPages } from './export-format';
 
 export type Member = { id: string; email: string | null; role: Role; active: boolean };
 export type Invitation = { id: string; email: string; role: Exclude<Role, 'owner'>; expiresAt: string };
 type Call = <T>(path: string, options?: { method?: string; body?: unknown }) => Promise<T>;
 type Run = (work: () => Promise<void>) => Promise<boolean>;
+type CallCsv = (path: string) => Promise<{ text: string; next: string | null }>;
 
 const roleNames: Record<Role, string> = { owner: 'Owner', admin: 'Admin', reviewer: 'Reviewer', viewer: 'Viewer' };
 const roleArticles: Record<Role, string> = { owner: 'an owner', admin: 'an admin', reviewer: 'a reviewer', viewer: 'a viewer' };
@@ -17,8 +19,8 @@ function expiry(value: string) {
 }
 
 // People, invitations and deletion for one workspace. Owners and admins only; the API checks every action again.
-export function TeamSettings({ workspace, call, run, busy, notify, onDeleted }: {
-  workspace: Workspace; call: Call; run: Run; busy: boolean; notify: (text: string) => void; onDeleted: () => Promise<void>;
+export function TeamSettings({ workspace, call, callCsv, run, busy, notify, onDeleted }: {
+  workspace: Workspace; call: Call; callCsv: CallCsv; run: Run; busy: boolean; notify: (text: string) => void; onDeleted: () => Promise<void>;
 }) {
   const [members, setMembers] = useState<Member[] | null>(null);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
@@ -82,6 +84,31 @@ export function TeamSettings({ workspace, call, run, busy, notify, onDeleted }: 
       await call(path + '/invitations/' + encodeURIComponent(invitation.id) + '/revoke', { method: 'POST' });
       setInvitations(previous => previous.filter(item => item.id !== invitation.id));
       notify('Invitation revoked. The code no longer works.');
+    });
+  }
+
+  // Every page of approved invoices, saved as one file. Each page the API serves is recorded in the audit log.
+  function download() {
+    void act(async () => {
+      const pages: string[] = [];
+      let after: string | null = null;
+      do {
+        const page = await callCsv(path + '/exports/invoices?limit=100' + (after ? '&after=' + encodeURIComponent(after) : ''));
+        pages.push(page.text);
+        after = page.next;
+      } while (after);
+      const { csv, rows } = joinCsvPages(pages);
+      if (!rows) return notify('There are no approved invoices to download yet.');
+      // The byte order mark lets Excel read names such as Café correctly.
+      const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = exportFileName(workspace.name, new Date());
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      notify(`Downloaded ${rows} approved invoice${rows === 1 ? '' : 's'}.`);
     });
   }
 
@@ -155,6 +182,13 @@ export function TeamSettings({ workspace, call, run, busy, notify, onDeleted }: 
             <button type="button" className="invoice-button" disabled={busy} onClick={() => revoke(invitation)}>Revoke</button>
           </li>)}
         </ul> : <p className="invoice-muted">No invitations are waiting.</p>}
+      </section>
+
+      <section aria-labelledby="export-heading">
+        <h3 id="export-heading">Export approved invoices</h3>
+        <p className="invoice-muted">One CSV file with every approved invoice: number, date, supplier, currency and total.
+          A cell a spreadsheet could run as a formula starts with an apostrophe, so it stays plain text.</p>
+        <button type="button" className="invoice-button invoice-team-export" disabled={busy} onClick={download}>Download CSV</button>
       </section>
 
       {isOwner && <section className="invoice-team-danger" aria-labelledby="delete-heading">
